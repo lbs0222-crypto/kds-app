@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNumber = (System.getenv('RUN_NUMBER') ?: '1') as Integer
+
+android {
+    namespace 'com.mukhodaek.kds'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mukhodaek.kds'
+        minSdk 26
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+
+    // 서명 키는 저장소에 올리지 않음: GitHub 빌드 서버의 캐시에만 보관 (환경변수로 전달)
+    def ksPath = System.getenv('KDS_KEYSTORE')
+    signingConfigs {
+        if (ksPath) {
+            shared {
+                storeFile file(ksPath)
+                storePassword System.getenv('KDS_KEY_PASS')
+                keyAlias 'kds'
+                keyPassword System.getenv('KDS_KEY_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ksPath ? signingConfigs.shared : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

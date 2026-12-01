@@ -1,0 +1,68 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      # 서명 키: 처음 한 번 빌드 서버에서 만들고, 이후에는 캐시에서 꺼내 같은 키로 서명
+      # (같은 키여야 새 버전이 기존 앱 위에 업데이트 설치됨)
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.kds-signing
+          key: kds-signing-v1
+
+      - name: Create signing key if missing
+        run: |
+          mkdir -p ~/.kds-signing
+          if [ ! -f ~/.kds-signing/kds.keystore ]; then
+            openssl rand -hex 16 > ~/.kds-signing/pass
+            keytool -genkeypair -keystore ~/.kds-signing/kds.keystore -storetype PKCS12 \
+              -storepass "$(cat ~/.kds-signing/pass)" -keypass "$(cat ~/.kds-signing/pass)" \
+              -alias kds -keyalg RSA -keysize 2048 -validity 20000 \
+              -dname "CN=Mukhodaek KDS, O=Mukhodaek, C=KR"
+          fi
+          echo "KDS_KEYSTORE=$HOME/.kds-signing/kds.keystore" >> "$GITHUB_ENV"
+          echo "::add-mask::$(cat ~/.kds-signing/pass)"
+          echo "KDS_KEY_PASS=$(cat ~/.kds-signing/pass)" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: gradle assembleRelease --no-daemon --stacktrace
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+
+      - name: Rename
+        run: cp app/build/outputs/apk/release/app-release.apk kds.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kds-apk
+          path: kds.apk
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: 주방모니터 v${{ github.run_number }}
+          body: 태블릿에서 kds.apk 를 눌러 설치하세요.
+          files: kds.apk
+          make_latest: true

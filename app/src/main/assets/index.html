@@ -27,6 +27,11 @@
   .zoom-label { align-self:center; font-weight:800; color:#b2dfdb; min-width:50px; text-align:center; }
   .subbar { display:flex; justify-content:space-between; align-items:center; padding:8px 20px 0; }
   .sound-hint { font-size:14px; color:#ffcc80; cursor:pointer; }
+  .pos-status { display:inline-flex; align-items:center; gap:8px; font-size:15px; font-weight:700; color:#cfe3e8; background:#24414b; padding:6px 12px; border-radius:999px; margin-right:10px; cursor:pointer; }
+  .pdot { width:11px; height:11px; border-radius:50%; background:#9e9e9e; display:inline-block; }
+  .pos-status.ok .pdot { background:#66bb6a; box-shadow:0 0 6px #66bb6a; }
+  .pos-status.wait .pdot { background:#ffca28; }
+  .pos-status.bad .pdot { background:#ef5350; }
   #cnt { color:#ffd54f; font-weight:800; font-size:19px; margin-left:auto; }
 
   /* 전체 조리 합계 */
@@ -133,7 +138,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202b</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202c</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -145,6 +150,7 @@
   </div>
 </header>
 <div class="subbar">
+  <span class="pos-status" id="pos-status" onclick="explainPos()"><span class="pdot"></span><span id="pos-text">포스 연결 확인 중...</span></span>
   <span class="sound-hint" id="sound-hint" onclick="unlockAudio()">🔇 화면을 한 번 터치하면 알림음·전체화면이 켜집니다</span>
   <span id="cnt">대기: 0건</span>
 </div>
@@ -367,6 +373,7 @@ function renderOrders() {
 
 /* 1초마다 경과시간만 갱신 (화면 전체를 다시 그리지 않아 깜빡임 없음) */
 function tickTimers() {
+  renderPos();
   const now = Date.now() + timeOffset;
   document.querySelectorAll('.card[data-ts]').forEach(c => {
     const ms = now - Number(c.dataset.ts);
@@ -375,6 +382,40 @@ function tickTimers() {
     c.classList.toggle('warn', sc === 'warn');
     c.classList.toggle('late', sc === 'late');
   });
+}
+
+/* ── 포스 연결 상태 표시 ── */
+let posInfo = {};
+function fmtAgo(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return '방금';
+  if (m < 60) return m + '분 전';
+  const h = Math.floor(m / 60);
+  return h < 24 ? h + '시간 전' : Math.floor(h / 24) + '일 전';
+}
+function hhmm(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+function renderPos() {
+  const el = $('pos-status'); if (!el) return;
+  const p = posInfo, now = Date.now() + timeOffset;
+  const where = `이 태블릿 ${p.local_ip || '?'} : ${p.printer_port_now || p.printer_port || 9100}`;
+  el.classList.remove('ok', 'wait', 'bad');
+  if (p.printer_error) { el.classList.add('bad'); $('pos-text').innerText = `🖨 수신 안 됨 (포트 막힘) · ${where}`; return; }
+  if (p.last_pos_ts) {
+    el.classList.add('ok');
+    const what = p.last_order_ts && p.last_order_ts >= p.last_pos_ts - 5000 ? '마지막 주문' : '마지막 신호';
+    $('pos-text').innerText = `🖨 포스 연결됨 · ${what} ${hhmm(p.last_pos_ts)} (${fmtAgo(now - p.last_pos_ts)}) · ${where}`;
+  } else {
+    el.classList.add('wait');
+    $('pos-text').innerText = `🖨 수신 대기 중 · 아직 포스 신호 없음 · ${where}`;
+  }
+}
+function explainPos() {
+  const p = posInfo;
+  alert('포스 연결 확인 방법\n\n' +
+    '1) 포스 주방프린터 설정이 아래와 같아야 해요\n   IP: ' + (p.local_ip || '?') + '   포트: ' + (p.printer_port_now || p.printer_port || 9100) + '\n\n' +
+    '2) 포스에서 시험 주문을 하나 넣어 보세요.\n   이 표시가 초록색 "포스 연결됨"으로 바뀌면 연결된 거예요.\n\n' +
+    '3) 계속 노란색이면 포스 IP/포트 설정과 와이파이(같은 공유기)를 확인하세요.' +
+    (p.last_pos_ip ? '\n\n마지막으로 신호를 보낸 포스 주소: ' + p.last_pos_ip : ''));
 }
 
 function renderAll() { renderSummary(); renderOrders(); }
@@ -398,6 +439,7 @@ async function loadOrders() {
     currentOrders = p.orders;
     $('cnt').innerText = '대기: ' + currentOrders.filter(o => o.type !== 'cancel').length + '건';
     const ub = $('undo-btn'); ub.innerText = `↩ 완료 복구 (${p.completed_count})`; ub.disabled = p.completed_count === 0;
+    posInfo = p; renderPos();
     $('printer-error').style.display = p.printer_error ? 'block' : 'none';
     $('printer-error').innerText = '⚠️ ' + (p.printer_error || '');
     $('detected-ip').innerText = p.local_ip;

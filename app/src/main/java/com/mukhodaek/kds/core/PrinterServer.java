@@ -77,6 +77,8 @@ class PrinterServer {
     }
 
     private void handle(Socket c, int forwardPort) {
+        kds.lastPosTs = System.currentTimeMillis();
+        try { kds.lastPosIp = c.getInetAddress().getHostAddress(); } catch (Exception ignored) {}
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         try {
             c.setSoTimeout(2000);   // POS가 연결을 안 끊어도 2초 뒤 처리

@@ -40,6 +40,8 @@ public class Kds {
     private volatile String localIp = "127.0.0.1";
     private volatile long ipCheckedAt = 0;
     private Listener listener;
+    volatile long lastPosTs = 0, lastOrderTs = 0;   // 포스에서 마지막으로 신호/주문이 온 때
+    volatile String lastPosIp = "";
 
     public Kds(File dir, String html, int webPort) {
         this.dir = dir;
@@ -157,6 +159,7 @@ public class Kds {
             return;
         }
         if (lines.isEmpty()) return;
+        lastOrderTs = System.currentTimeMillis();
         Map<String, Object> order;
         synchronized (this) {
             List<Object> sLines = TicketParser.buildOrderLines(lines);
@@ -283,6 +286,10 @@ public class Kds {
                 m.put("orders", orders);
                 m.put("completed_count", (long) completed.size());
                 m.put("printer_error", printer.error);
+                m.put("printer_port_now", (long) port());
+                m.put("last_pos_ts", lastPosTs);
+                m.put("last_pos_ip", lastPosIp);
+                m.put("last_order_ts", lastOrderTs);
                 m.put("server_now", System.currentTimeMillis());
                 m.put("local_ip", ip);
                 m.put("web_port", (long) webPort);

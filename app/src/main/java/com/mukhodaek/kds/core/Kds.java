@@ -255,6 +255,19 @@ public class Kds {
         saveOrders();
     }
 
+    /** 앱이 비정상 종료됐을 때 남긴 기록 (설정 화면에 표시) */
+    String readCrash() {
+        File f = new File(dir, "crash.txt");
+        if (!f.exists()) return "";
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] b = new byte[(int) Math.min(f.length(), 3000)];
+            int n = in.read(b);
+            return n > 0 ? new String(b, 0, n, StandardCharsets.UTF_8) : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     // ───────── IP ─────────
     public String localIp() {
         long now = System.currentTimeMillis();
@@ -324,6 +337,7 @@ public class Kds {
                 m.put("voice_rate", Math.round(voiceRate() * 10) / 10.0);
                 Speaker sp = speaker;
                 m.put("voice_status", sp == null ? "" : sp.status());
+                m.put("last_crash", readCrash());
                 return json(m);
             }
         }
@@ -434,6 +448,9 @@ public class Kds {
                     restartPrinter = oldPort != port() || !oldBind.equals(bindIp());
                     break;
                 }
+                case "/api/clear_crash":
+                    new File(dir, "crash.txt").delete();
+                    break;
                 case "/api/voice_test": {
                     Speaker sp = speaker;
                     Map<String, Object> r = new LinkedHashMap<>();
@@ -442,8 +459,12 @@ public class Kds {
                     if (sp != null) {
                         String mode = str(data.get("mode"));
                         float rate = data.get("rate") instanceof Number ? ((Number) data.get("rate")).floatValue() : voiceRate();
-                        sp.speak(Announce.sample(mode.isEmpty() ? "full" : mode), rate);
-                        r.put("status", sp.status());
+                        try {
+                            sp.speak(Announce.sample(mode.isEmpty() ? "full" : mode), rate);
+                            r.put("status", sp.status());
+                        } catch (Throwable t) {
+                            r.put("status", "음성 오류: " + t);
+                        }
                     }
                     return json(r);
                 }

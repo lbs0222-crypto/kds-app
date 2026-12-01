@@ -93,12 +93,14 @@ public class KdsService extends Service {
                 @Override
                 public boolean speak(String text, float rate) {
                     if (!ttsReady || tts == null || text == null || text.isEmpty()) return false;
+                    final float r = (rate < 0.5f || rate > 2f) ? 1f : rate;
                     // 화면 알림음(딩동댕)이 먼저 울리고 나서 읽도록 살짝 늦게
                     main.postDelayed(() -> {
                         try {
-                            tts.setSpeechRate(rate);
+                            tts.setSpeechRate(r);
                             tts.speak(text, TextToSpeech.QUEUE_ADD, null, "kds" + System.nanoTime());
-                        } catch (Exception ignored) {
+                        } catch (Throwable t) {
+                            CrashLog.write(KdsService.this, "음성 재생 오류", t);
                         }
                     }, 900);
                     return true;

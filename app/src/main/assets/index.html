@@ -142,7 +142,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202e</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202f</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -228,6 +228,11 @@
     <button class="btn gray" onclick="sendTest('table')">테이블 테스트 주문</button>
     <button class="btn gray" onclick="sendTest('takeout')">포장 테스트 주문</button>
       </div>
+  <div class="group" id="crash-box" style="display:none;background:#ffebee">
+    <label>🧯 최근 앱 오류 기록</label>
+    <div class="small" id="crash-text" style="white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto"></div>
+    <button class="btn gray sm" style="margin-top:6px" onclick="clearCrash()">기록 지우기</button>
+  </div>
   <div class="modal-footer"><button class="btn gray" onclick="closeModal('settings-modal')">취소</button><button class="btn" onclick="saveSettings()">저장 적용</button></div>
 </div></div>
 
@@ -473,6 +478,7 @@ function buildAnnounce(o, mode) {
   return [head, place, mode === 'full' ? menuText(all) : '', req].filter(Boolean).join('. ');
 }
 function browserSpeak(text, rate) {
+  if (IN_APP) return false;
   try {
     if (!('speechSynthesis' in window) || !text) return false;
     const u = new SpeechSynthesisUtterance(text);
@@ -481,6 +487,7 @@ function browserSpeak(text, rate) {
     return true;
   } catch(e) { return false; }
 }
+async function clearCrash() { try { await api('/api/clear_crash', {}); } catch(e) {} serverCfg.last_crash = ''; $('crash-box').style.display = 'none'; }
 async function voiceTest() {
   const mode = $('cfg-voice-mode').value === 'off' ? 'full' : $('cfg-voice-mode').value;
   const rate = Number($('cfg-voice-rate').value) || 1;
@@ -488,6 +495,8 @@ async function voiceTest() {
   try { r = await api('/api/voice_test', { mode, rate }); } catch(e) {}
   if (r.speaker) {
     if (r.status && r.status !== 'ok') alert(r.status);
+  } else if (IN_APP) {                     // 앱 안에서는 웹 음성 기능을 쓰지 않음 (일부 태블릿에서 앱이 꺼짐)
+    alert('음성 기능이 아직 준비되지 않았어요. 앱을 완전히 종료했다가 다시 켜 주세요.');
   } else {
     const text = buildAnnounce({ type:'table', table:'기본-7', lines:[
       { item:{ name:'숙성회', qty:1 } }, { item:{ name:'공기밥', qty:2 } }] }, mode);
@@ -625,6 +634,8 @@ function toggleSummary() { showSummary = !showSummary; $('summary-bar').style.di
 function closeModal(id) { $(id).style.display = 'none'; }
 
 function openSettings() {
+  $('crash-box').style.display = serverCfg.last_crash ? 'block' : 'none';
+  $('crash-text').innerText = serverCfg.last_crash || '';
   $('cfg-voice-mode').value = serverCfg.voice_mode || 'full';
   $('cfg-voice-rate').value = String(Math.round((Number(serverCfg.voice_rate) || 1) * 10) / 10);
   $('voice-status').innerText = serverCfg.voice_status && serverCfg.voice_status !== 'ok' ? '⚠️ ' + serverCfg.voice_status : '';

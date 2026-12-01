@@ -18,6 +18,8 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -37,6 +39,15 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         KdsService.start(this);
 
+        createWebView();
+        handler.postDelayed(() -> web.loadUrl(URL), 700);
+        hideSystemUi();
+        handler.postDelayed(this::askPermissionsOnce, 2500);
+    }
+
+    /** 주문 화면(웹뷰) 만들기. 웹뷰가 죽으면 앱을 끄지 않고 새로 만듦 */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void createWebView() {
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#1d3b45"));
         WebSettings s = web.getSettings();
@@ -45,16 +56,32 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);   // 터치 없이도 알림음
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setTextZoom(100);
+        web.setWebChromeClient(new WebChromeClient());  // 알림창(alert/confirm) 표시
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
-                if (req.isForMainFrame()) handler.postDelayed(() -> web.loadUrl(URL), 1500);  // 서버 준비 전이면 다시
+                if (req.isForMainFrame()) handler.postDelayed(() -> { if (web != null) web.loadUrl(URL); }, 1500);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                CrashLog.write(MainActivity.this, "화면(웹뷰) 오류로 화면을 다시 띄움 (crash=" + detail.didCrash() + ")", null);
+                try {
+                    if (web != null) {
+                        ((android.view.ViewGroup) web.getParent()).removeView(web);
+                        web.destroy();
+                    }
+                } catch (Exception ignored) {
+                }
+                web = null;
+                handler.postDelayed(() -> {
+                    createWebView();
+                    handler.postDelayed(() -> { if (web != null) web.loadUrl(URL); }, 500);
+                }, 300);
+                return true;   // 앱은 계속 실행
             }
         });
         setContentView(web);
-        handler.postDelayed(() -> web.loadUrl(URL), 700);
-        hideSystemUi();
-        handler.postDelayed(this::askPermissionsOnce, 2500);
     }
 
     @Override

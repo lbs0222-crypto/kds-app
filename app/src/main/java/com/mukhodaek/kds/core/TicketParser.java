@@ -13,7 +13,26 @@ import java.util.regex.Pattern;
 public final class TicketParser {
     private TicketParser() {}
 
-    private static final int U = Pattern.UNICODE_CHARACTER_CLASS;
+    /** 정규식 만들기: \s 에 전각 공백(\u3000)·줄바꿈 없는 공백(\u00A0)도 포함.
+     *  (안드로이드는 UNICODE_CHARACTER_CLASS 옵션을 지원하지 않아서 직접 넣음) */
+    static Pattern rx(String re) {
+        StringBuilder sb = new StringBuilder();
+        boolean inClass = false;
+        for (int i = 0; i < re.length(); i++) {
+            char c = re.charAt(i);
+            if (c == '\\' && i + 1 < re.length()) {
+                char n = re.charAt(i + 1);
+                if (n == 's') sb.append(inClass ? "\\s\\u00A0\\u3000" : "[\\s\\u00A0\\u3000]");
+                else sb.append(c).append(n);
+                i++;
+                continue;
+            }
+            if (c == '[' && !inClass) inClass = true;
+            else if (c == ']' && inClass) inClass = false;
+            sb.append(c);
+        }
+        return Pattern.compile(sb.toString());
+    }
 
     // ── ESC/POS 명령 파라미터 길이 ──
     private static final Map<Integer, Integer> ESC = new HashMap<>();
@@ -111,7 +130,9 @@ public final class TicketParser {
         return s.substring(a, z);
     }
 
-    static String collapse(String s) { return strip(s.replaceAll("(?U)\\s+", " ")); }
+    static final Pattern WS_RUN = rx("\\s+");
+
+    static String collapse(String s) { return strip(WS_RUN.matcher(s).replaceAll(" ")); }
 
     static int toInt(String s) {
         String t = s.replace(",", "");
@@ -135,23 +156,23 @@ public final class TicketParser {
     static final String[] INFO = {"테이블", "포장", "배달", "주문", "일시", "영수증", "번호", "POS", "담당", "합계", "총",
             "수량", "구분", "결제", "승인", "전화", "주소", "요청", "---", "===", "***", "###", "매장", "No.", "NO."};
 
-    static final Pattern CANCEL_MARK = Pattern.compile("[\\[\\(<【]?\\s*(?:취소|CANCEL|Cancel)\\s*[\\]\\)>】]?", U);
-    static final Pattern OKPOS_ITEM = Pattern.compile("^(.+?)\\s+(\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$", U);
-    static final Pattern ITEM_PRICE = Pattern.compile("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?\\s+(-?[\\d,]+)\\s*원?$", U);
-    static final Pattern ITEM_QTY = Pattern.compile("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?$", U);
-    static final Pattern NUMSYM = Pattern.compile("[\\d\\s:/.\\-#]+", U);
-    static final Pattern INFO_SYM = Pattern.compile("[\\d\\s:/.\\-#*=_~()\\[\\]]+", U);
+    static final Pattern CANCEL_MARK = rx("[\\[\\(<【]?\\s*(?:취소|CANCEL|Cancel)\\s*[\\]\\)>】]?");
+    static final Pattern OKPOS_ITEM = rx("^(.+?)\\s+(\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
+    static final Pattern ITEM_PRICE = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?\\s+(-?[\\d,]+)\\s*원?$");
+    static final Pattern ITEM_QTY = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?$");
+    static final Pattern NUMSYM = rx("[\\d\\s:/.\\-#]+");
+    static final Pattern INFO_SYM = rx("[\\d\\s:/.\\-#*=_~()\\[\\]]+");
     static final Pattern[] LOOSE = {
-            Pattern.compile("^(\\d{1,2})\\s*(?:개|EA|ea)?\\s+(.+)$", U),
-            Pattern.compile("^(.+?)\\s*[xX×*]\\s*(\\d{1,2})\\s*(?:개|EA|ea)?$", U),
-            Pattern.compile("^(.+?)\\s*(\\d{1,2})\\s*(?:개|EA|ea)$", U)};
+            rx("^(\\d{1,2})\\s*(?:개|EA|ea)?\\s+(.+)$"),
+            rx("^(.+?)\\s*[xX×*]\\s*(\\d{1,2})\\s*(?:개|EA|ea)?$"),
+            rx("^(.+?)\\s*(\\d{1,2})\\s*(?:개|EA|ea)$")};
     static final int[][] LOOSE_IDX = {{2, 1}, {1, 2}, {1, 2}};
-    static final Pattern LOOSE_BAD_NAME = Pattern.compile("[\\d\\s,원]+", U);
-    static final Pattern TABLE_LINE = Pattern.compile("^([^\\s\\[\\]:]{1,10}-\\d{1,4})$", U);
-    static final Pattern ORDER_NO = Pattern.compile("주문\\s*번호\\]?\\s*:?\\s*(\\d+)", U);
-    static final Pattern SEP_LINE = Pattern.compile("[\\-=*_~.#\\s]+", U);
-    static final Pattern DATE_LINE = Pattern.compile("\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}.*", U);
-    static final Pattern REQ = Pattern.compile("요청|메모|비고|특이|참고|※|빼고|빼주|덜\\s|많이|추가로|따로", U);
+    static final Pattern LOOSE_BAD_NAME = rx("[\\d\\s,원]+");
+    static final Pattern TABLE_LINE = rx("^([^\\s\\[\\]:]{1,10}-\\d{1,4})$");
+    static final Pattern ORDER_NO = rx("주문\\s*번호\\]?\\s*:?\\s*(\\d+)");
+    static final Pattern SEP_LINE = rx("[\\-=*_~.#\\s]+");
+    static final Pattern DATE_LINE = rx("\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}.*");
+    static final Pattern REQ = rx("요청|메모|비고|특이|참고|※|빼고|빼주|덜\\s|많이|추가로|따로");
 
     static Map<String, Object> item(String name, int qty, int amount, boolean cancel, String kind) {
         Map<String, Object> m = new LinkedHashMap<>();

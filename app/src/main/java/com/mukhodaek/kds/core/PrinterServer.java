@@ -106,6 +106,8 @@ class PrinterServer {
         }
         try {
             kds.onPrinterData(data);
-        } catch (Exception ignored) {}
+        } catch (Throwable t) {         // 어떤 오류가 나도 수신은 계속
+            kds.lastError = String.valueOf(t);
+        }
     }
 }

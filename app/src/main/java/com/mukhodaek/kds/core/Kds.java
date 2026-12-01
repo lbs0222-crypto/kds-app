@@ -49,6 +49,7 @@ public class Kds {
     private volatile Speaker speaker;
     volatile long lastPosTs = 0, lastOrderTs = 0;   // 포스에서 마지막으로 신호/주문이 온 때
     volatile String lastPosIp = "";
+    volatile String lastError = "";   // 주문서 해석 중 오류 (화면 오류 기록에 표시)
 
     public Kds(File dir, String html, int webPort) {
         this.dir = dir;
@@ -174,7 +175,8 @@ public class Kds {
         List<String> lines;
         try {
             lines = TicketParser.cleanEscpos(data);
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            lastError = "주문서 해석 오류: " + e;
             return;
         }
         if (lines.isEmpty()) return;
@@ -337,7 +339,9 @@ public class Kds {
                 m.put("voice_rate", Math.round(voiceRate() * 10) / 10.0);
                 Speaker sp = speaker;
                 m.put("voice_status", sp == null ? "" : sp.status());
-                m.put("last_crash", readCrash());
+                String crash = readCrash();
+                if (!lastError.isEmpty()) crash = lastError + (crash.isEmpty() ? "" : "\n\n" + crash);
+                m.put("last_crash", crash);
                 return json(m);
             }
         }
@@ -450,6 +454,7 @@ public class Kds {
                 }
                 case "/api/clear_crash":
                     new File(dir, "crash.txt").delete();
+                    lastError = "";
                     break;
                 case "/api/voice_test": {
                     Speaker sp = speaker;

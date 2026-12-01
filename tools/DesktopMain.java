@@ -12,6 +12,11 @@ public class DesktopMain {
         int webPort = args.length > 2 ? Integer.parseInt(args[2]) : 8080;
         Kds kds = new Kds(new File(args[1]), html, webPort);
         kds.setListener(o -> System.out.println("[주문 수신] #" + ((Number) o.get("id")).longValue() + " (" + o.get("type") + ")"));
+        final java.io.PrintStream voiceLog = new java.io.PrintStream(new java.io.FileOutputStream(new File(args[1], "voice.log"), true), true, "UTF-8");
+        kds.setSpeaker(new Kds.Speaker() {   // 시험용: 소리 대신 파일에 기록
+            public boolean speak(String text, float rate) { voiceLog.println("[" + rate + "] " + text); return true; }
+            public String status() { return "ok"; }
+        });
         kds.start();
         System.out.println("KDS desktop test: web " + webPort + ", printer " + kds.port());
         Thread.sleep(Long.MAX_VALUE);

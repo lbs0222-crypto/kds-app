@@ -25,6 +25,12 @@ import java.util.Map;
 public class Kds {
     public interface Listener { void onNewOrder(Map<String, Object> order); }
 
+    /** 음성 안내를 실제로 읽어주는 쪽 (안드로이드 TTS). 없으면 화면(브라우저)이 읽음 */
+    public interface Speaker {
+        boolean speak(String text, float rate);
+        String status();   // "ok" 또는 안내 문구
+    }
+
     private final File dir;
     private final String html;
     private final int webPort;
@@ -40,6 +46,7 @@ public class Kds {
     private volatile String localIp = "127.0.0.1";
     private volatile long ipCheckedAt = 0;
     private Listener listener;
+    private volatile Speaker speaker;
     volatile long lastPosTs = 0, lastOrderTs = 0;   // 포스에서 마지막으로 신호/주문이 온 때
     volatile String lastPosIp = "";
 
@@ -54,6 +61,18 @@ public class Kds {
     }
 
     public void setListener(Listener l) { this.listener = l; }
+
+    public void setSpeaker(Speaker s) { this.speaker = s; }
+
+    String voiceMode() {
+        String m = str(config.get("voice_mode"));
+        return m.equals("short") || m.equals("off") ? m : "full";
+    }
+
+    float voiceRate() {
+        Object r = config.get("voice_rate");
+        return r instanceof Number ? ((Number) r).floatValue() : 1f;
+    }
 
     // ───────── 시작 / 종료 ─────────
     public void start() {
@@ -180,6 +199,11 @@ public class Kds {
         }
         Listener l = listener;
         if (l != null) l.onNewOrder(order);
+        Speaker sp = speaker;
+        String mode = voiceMode();
+        if (sp != null && !mode.equals("off")) {
+            try { sp.speak(Announce.build(order, mode), voiceRate()); } catch (Exception ignored) {}
+        }
     }
 
     /** 취소 메뉴가 오면 같은 주문번호(없으면 같은 테이블) 카드에서 그 메뉴를 '취소됨'으로 표시 */
@@ -296,6 +320,10 @@ public class Kds {
                 m.put("bind_ip", config.get("bind_ip"));
                 m.put("printer_port", config.get("printer_port"));
                 m.put("menu_prices", config.get("menu_prices"));
+                m.put("voice_mode", voiceMode());
+                m.put("voice_rate", Math.round(voiceRate() * 10) / 10.0);
+                Speaker sp = speaker;
+                m.put("voice_status", sp == null ? "" : sp.status());
                 return json(m);
             }
         }
@@ -399,9 +427,25 @@ public class Kds {
                     config.put("printer_port", (long) num(data.get("printer_port"), 9100));
                     Object mp = data.get("menu_prices");
                     config.put("menu_prices", mp instanceof Map ? mp : new LinkedHashMap<String, Object>());
+                    String vm = str(data.get("voice_mode"));
+                    if (vm.equals("full") || vm.equals("short") || vm.equals("off")) config.put("voice_mode", vm);
+                    if (data.get("voice_rate") instanceof Number) config.put("voice_rate", ((Number) data.get("voice_rate")).doubleValue());
                     writeJson(configFile, config);
                     restartPrinter = oldPort != port() || !oldBind.equals(bindIp());
                     break;
+                }
+                case "/api/voice_test": {
+                    Speaker sp = speaker;
+                    Map<String, Object> r = new LinkedHashMap<>();
+                    r.put("ok", true);
+                    r.put("speaker", sp != null);
+                    if (sp != null) {
+                        String mode = str(data.get("mode"));
+                        float rate = data.get("rate") instanceof Number ? ((Number) data.get("rate")).floatValue() : voiceRate();
+                        sp.speak(Announce.sample(mode.isEmpty() ? "full" : mode), rate);
+                        r.put("status", sp.status());
+                    }
+                    return json(r);
                 }
                 case "/api/test":
                     addTestOrder(str(data.get("type")));

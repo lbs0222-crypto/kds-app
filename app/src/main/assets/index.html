@@ -142,7 +142,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202d</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202e</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -199,6 +199,20 @@
     </div>
     <div class="row"><span>음량: <b id="vol-label">80%</b></span></div>
     <input type="range" id="cfg-volume" min="0" max="100" step="5" oninput="document.getElementById('vol-label').innerText=this.value+'%'">
+  </div>
+  <div class="group">
+    <label>🗣 음성 안내 (주문이 오면 말로 읽어줌)</label>
+    <div class="row"><span>읽는 내용</span>
+      <select id="cfg-voice-mode">
+        <option value="full">켜기 · 테이블 + 메뉴까지</option>
+        <option value="short">켜기 · 테이블만</option>
+        <option value="off">끄기</option>
+      </select></div>
+    <div class="row"><span>빠르기</span>
+      <select id="cfg-voice-rate"><option value="0.8">느리게</option><option value="1">보통</option><option value="1.2">빠르게</option><option value="1.4">아주 빠르게</option></select>
+      <button class="btn green" onclick="voiceTest()">🔊 음성 테스트</button></div>
+    <div class="small" id="voice-status"></div>
+    <div class="small">* 소리 크기는 태블릿의 <b>미디어 볼륨</b>을 따라가요.</div>
   </div>
   <div class="group">
     <label>🔠 글자 크기</label>
@@ -437,6 +451,50 @@ function explainPos() {
     (p.last_pos_ip ? '\n\n마지막으로 신호를 보낸 포스 주소: ' + p.last_pos_ip : ''));
 }
 
+/* ── 음성 안내 문장 만들기 (앱의 자바 코드와 같은 규칙) ── */
+function placeName(t) { const m = /^(.+)-(\d+)$/.exec(t || ''); return m ? `${m[1]} ${m[2]}번` : (t || ''); }
+function buildAnnounce(o, mode) {
+  const place = placeName(o.table);
+  const items = o.lines.filter(l => l.item && !l.hide && !l.item.voided).map(l => l.item);
+  const menuText = list => {
+    const parts = list.slice(0, 6).map(it => `${it.name} ${it.qty}개`);
+    if (list.length > 6) parts.push(`외 ${list.length - 6}개`);
+    return parts.join(', ');
+  };
+  if (o.type === 'cancel') {
+    const c = items.filter(it => it.cancel);
+    return ['취소', place, mode === 'full' ? menuText(c) : ''].filter(Boolean).join('. ');
+  }
+  const cook = items.filter(it => !it.cancel);
+  const extra = o.lines.filter(l => !l.hide && !l.item && l.check && !l.cancel).map(l => ({ name: l.text, qty: 1 }));
+  const all = cook.concat(extra);
+  const head = o.type === 'takeout' ? '포장 주문' : (cook.length && cook.every(it => it.kind === '추가') ? '추가 주문' : '새 주문');
+  const req = o.lines.some(l => l.req) ? '요청사항 있어요' : '';
+  return [head, place, mode === 'full' ? menuText(all) : '', req].filter(Boolean).join('. ');
+}
+function browserSpeak(text, rate) {
+  try {
+    if (!('speechSynthesis' in window) || !text) return false;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR'; u.rate = Number(rate) || 1;
+    speechSynthesis.speak(u);
+    return true;
+  } catch(e) { return false; }
+}
+async function voiceTest() {
+  const mode = $('cfg-voice-mode').value === 'off' ? 'full' : $('cfg-voice-mode').value;
+  const rate = Number($('cfg-voice-rate').value) || 1;
+  let r = {};
+  try { r = await api('/api/voice_test', { mode, rate }); } catch(e) {}
+  if (r.speaker) {
+    if (r.status && r.status !== 'ok') alert(r.status);
+  } else {
+    const text = buildAnnounce({ type:'table', table:'기본-7', lines:[
+      { item:{ name:'숙성회', qty:1 } }, { item:{ name:'공기밥', qty:2 } }] }, mode);
+    if (!browserSpeak(text, rate)) alert('이 기기에서는 음성 안내를 쓸 수 없어요.');
+  }
+}
+
 function renderAll() { renderSummary(); renderOrders(); }
 
 /* ── 주문을 못 받는 상황이면 화면 아래 빨간 띠 (소리 없음) ── */
@@ -466,7 +524,14 @@ async function loadOrders() {
     $('detected-ip').innerText = p.local_ip;
     $('web-url').innerText = `http://${p.local_ip}:${p.web_port}`;
     const maxId = currentOrders.reduce((m, o) => Math.max(m, o.id), 0);
-    if (lastMaxId !== null && maxId > lastMaxId) playAlertSound();
+    if (lastMaxId !== null && maxId > lastMaxId) {
+      playAlertSound();
+      const vm = p.voice_mode || 'full';
+      if (!IN_APP && vm !== 'off') {           // 앱은 앱이 직접 읽어줌, 브라우저는 여기서 읽음
+        const fresh = currentOrders.filter(o => o.id > lastMaxId);
+        setTimeout(() => fresh.forEach(o => browserSpeak(buildAnnounce(o, vm), p.voice_rate || 1)), 900);
+      }
+    }
     lastMaxId = Math.max(lastMaxId || 0, maxId);
     const key = JSON.stringify(currentOrders);
     if (key !== lastRenderKey) { lastRenderKey = key; renderAll(); }
@@ -560,6 +625,9 @@ function toggleSummary() { showSummary = !showSummary; $('summary-bar').style.di
 function closeModal(id) { $(id).style.display = 'none'; }
 
 function openSettings() {
+  $('cfg-voice-mode').value = serverCfg.voice_mode || 'full';
+  $('cfg-voice-rate').value = String(Math.round((Number(serverCfg.voice_rate) || 1) * 10) / 10);
+  $('voice-status').innerText = serverCfg.voice_status && serverCfg.voice_status !== 'ok' ? '⚠️ ' + serverCfg.voice_status : '';
   $('cfg-sound-type').value = ui.soundType;
   $('cfg-volume').value = ui.volume; $('vol-label').innerText = ui.volume + '%';
   $('cfg-order-font').value = ui.orderFont; $('cfg-sum-font').value = ui.sumFont;
@@ -576,7 +644,8 @@ async function saveSettings() {
   applyFonts();
   const prices = serverCfg.menu_prices || {};
   try {
-    await api('/api/config', { bind_ip:$('cfg-bind-ip').value.trim() || '0.0.0.0', printer_port:Number($('cfg-port').value) || 9100, menu_prices:prices });
+    await api('/api/config', { bind_ip:$('cfg-bind-ip').value.trim() || '0.0.0.0', printer_port:Number($('cfg-port').value) || 9100, menu_prices:prices,
+                               voice_mode:$('cfg-voice-mode').value, voice_rate:Number($('cfg-voice-rate').value) });
   } catch(e) { alert('저장 실패! 프로그램(Termux)이 켜져 있는지 확인해 주세요.'); return; }
   if (Number($('cfg-port').value) !== Number(serverCfg.printer_port)) alert(IN_APP ? '저장됐어요. 새 포트로 바로 적용됩니다.' : '저장됐어요. 포트 변경은 프로그램을 껐다 켜야 적용됩니다.');
   closeModal('settings-modal'); lastRenderKey = ''; loadOrders();

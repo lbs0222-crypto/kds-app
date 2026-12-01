@@ -11,13 +11,17 @@ import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.speech.tts.TextToSpeech;
 
 import com.mukhodaek.kds.core.Kds;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /** 화면이 꺼져 있어도 주방프린터 주문을 계속 받는 백그라운드 서비스 */
 public class KdsService extends Service {
@@ -27,6 +31,10 @@ public class KdsService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
+    private volatile String ttsStatus = "음성 준비 중이에요. 잠시 후 다시 눌러 주세요.";
+    private final Handler main = new Handler(Looper.getMainLooper());
 
     public static void start(Context ctx) {
         Intent i = new Intent(ctx, KdsService.class);
@@ -49,6 +57,7 @@ public class KdsService extends Service {
             kds = new Kds(getFilesDir(), loadHtml(), WEB_PORT);
             kds.start();
         }
+        setupVoice();
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kds:receiver");
@@ -57,6 +66,49 @@ public class KdsService extends Service {
             wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kds:wifi");
             wifiLock.acquire();
         } catch (Exception ignored) {
+        }
+    }
+
+    /** 태블릿에 들어 있는 한국어 음성(TTS)으로 주문을 읽어줌 */
+    private void setupVoice() {
+        try {
+            tts = new TextToSpeech(getApplicationContext(), status -> {
+                if (status != TextToSpeech.SUCCESS) {
+                    ttsStatus = "이 태블릿에서는 음성 기능을 쓸 수 없어요.";
+                    return;
+                }
+                int r = tts.setLanguage(Locale.KOREAN);
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    ttsStatus = "태블릿에 한국어 음성이 없어요. 설정 → 일반 → 텍스트 음성 변환에서 한국어를 설치해 주세요.";
+                } else {
+                    ttsReady = true;
+                    ttsStatus = "ok";
+                }
+            });
+        } catch (Exception e) {
+            ttsStatus = "이 태블릿에서는 음성 기능을 쓸 수 없어요.";
+        }
+        if (kds != null) {
+            kds.setSpeaker(new Kds.Speaker() {
+                @Override
+                public boolean speak(String text, float rate) {
+                    if (!ttsReady || tts == null || text == null || text.isEmpty()) return false;
+                    // 화면 알림음(딩동댕)이 먼저 울리고 나서 읽도록 살짝 늦게
+                    main.postDelayed(() -> {
+                        try {
+                            tts.setSpeechRate(rate);
+                            tts.speak(text, TextToSpeech.QUEUE_ADD, null, "kds" + System.nanoTime());
+                        } catch (Exception ignored) {
+                        }
+                    }, 900);
+                    return true;
+                }
+
+                @Override
+                public String status() {
+                    return ttsStatus;
+                }
+            });
         }
     }
 
@@ -105,6 +157,10 @@ public class KdsService extends Service {
 
     @Override
     public void onDestroy() {
+        try {
+            if (tts != null) tts.shutdown();
+        } catch (Exception ignored) {
+        }
         if (kds != null) {
             kds.stop();
             kds = null;

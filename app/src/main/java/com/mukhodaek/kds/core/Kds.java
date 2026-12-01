@@ -335,6 +335,20 @@ public class Kds {
                     }
                     break;
                 }
+                case "/api/check": {   // 체크 값을 그대로 저장 (토글보다 안전)
+                    long oid = num(data.get("id"), -1);
+                    int idx = num(data.get("idx"), -1);
+                    for (Object o : orders) {
+                        if (id(o) != oid) continue;
+                        List<Object> lines = (List<Object>) ((Map<String, Object>) o).get("lines");
+                        if (idx >= 0 && idx < lines.size()) {
+                            ((Map<String, Object>) lines.get(idx)).put("checked", truthy(data.get("checked")));
+                            saveOrders();
+                        }
+                        break;
+                    }
+                    break;
+                }
                 case "/api/done": {
                     long oid = num(data.get("id"), -1);
                     Iterator<Object> itr = orders.iterator();

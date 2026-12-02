@@ -13,12 +13,12 @@ import java.util.regex.Pattern;
 public final class Announce {
     private Announce() {}
 
-    private static final Pattern PLACE = Pattern.compile("^(.+)-(\\d+)$");
+    private static final Pattern PLACE = Pattern.compile("^(.+?)-(\\D*)(\\d+)$");   // 기본-7 → 기본 7번, 기본-포장1 → 포장 1번
 
     static String placeName(String t) {
         if (t == null) return "";
         Matcher m = PLACE.matcher(t);
-        return m.matches() ? m.group(1) + " " + m.group(2) + "번" : t;
+        return m.matches() ? (m.group(2).isEmpty() ? m.group(1) : m.group(2)) + " " + m.group(3) + "번" : t;
     }
 
     private static String menuText(List<Map<String, Object>> list) {

@@ -157,7 +157,7 @@ public final class TicketParser {
             "수량", "구분", "결제", "승인", "전화", "주소", "요청", "---", "===", "***", "###", "매장", "No.", "NO."};
 
     static final Pattern CANCEL_MARK = rx("[\\[\\(<【]?\\s*(?:취소|CANCEL|Cancel)\\s*[\\]\\)>】]?");
-    static final Pattern OKPOS_ITEM = rx("^(.+?)\\s+(\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
+    static final Pattern OKPOS_ITEM = rx("^(.+?)\\s+(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");   // 취소 전표는 -1 처럼 마이너스
     static final Pattern ITEM_PRICE = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?\\s+(-?[\\d,]+)\\s*원?$");
     static final Pattern ITEM_QTY = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?$");
     static final Pattern NUMSYM = rx("[\\d\\s:/.\\-#]+");
@@ -168,7 +168,8 @@ public final class TicketParser {
             rx("^(.+?)\\s*(\\d{1,2})\\s*(?:개|EA|ea)$")};
     static final int[][] LOOSE_IDX = {{2, 1}, {1, 2}, {1, 2}};
     static final Pattern LOOSE_BAD_NAME = rx("[\\d\\s,원]+");
-    static final Pattern TABLE_LINE = rx("^([^\\s\\[\\]:]{1,10}-\\d{1,4})$");
+    static final Pattern TABLE_LINE = rx("^([^\\s\\[\\]:]{1,10}-[^\\s\\[\\]:\\d]{0,6}\\d{1,4})$");   // 기본-7, 기본-포장1
+    static final Pattern DATE_LIKE = rx("^\\d{4}[-./]\\d{1,2}");
     static final Pattern ORDER_NO = rx("주문\\s*번호\\]?\\s*:?\\s*(\\d+)");
     static final Pattern SEP_LINE = rx("[\\-=*_~.#\\s]+");
     static final Pattern DATE_LINE = rx("\\d{4}[-./]\\d{1,2}[-./]\\d{1,2}.*");
@@ -188,9 +189,9 @@ public final class TicketParser {
         Matcher m = OKPOS_ITEM.matcher(line);
         if (m.matches()) {
             int q = toInt(m.group(2));
-            if (strip(m.group(1)).length() >= 1 && q > 0 && q < 1000) {
+            if (strip(m.group(1)).length() >= 1 && Math.abs(q) > 0 && Math.abs(q) < 1000) {
                 String kind = m.group(3);
-                return item(strip(m.group(1)), q, 0, kind.equals("취소") || kind.equals("반품"), kind);
+                return item(strip(m.group(1)), Math.abs(q), 0, kind.equals("취소") || kind.equals("반품") || q < 0, kind);
             }
         }
         boolean isCancel = CANCEL_MARK.matcher(line).find();
@@ -246,14 +247,14 @@ public final class TicketParser {
     public static String[] extractMeta(List<String> lines) {
         String table = "", orderNo = "";
         for (String ln : lines) {
-            if (table.isEmpty() && TABLE_LINE.matcher(ln).matches()) table = ln;
+            if (table.isEmpty() && TABLE_LINE.matcher(ln).matches() && !DATE_LIKE.matcher(ln).find()) table = ln;
             Matcher m = ORDER_NO.matcher(ln);
             if (orderNo.isEmpty() && m.find()) orderNo = m.group(1);
         }
         return new String[]{table, orderNo};
     }
 
-    static final Pattern QTY_KIND_ONLY = rx("^(\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
+    static final Pattern QTY_KIND_ONLY = rx("^(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
     static final Pattern KIND_ONLY = rx("^(신규|추가|취소|변경|반품|서비스)$");
 
     /** 메뉴 이름이 길어서 두 줄로 찍힌 것을 한 줄로 합침

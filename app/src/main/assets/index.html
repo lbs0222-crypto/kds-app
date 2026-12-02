@@ -142,7 +142,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202g</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202h</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -457,7 +457,10 @@ function explainPos() {
 }
 
 /* ── 음성 안내 문장 만들기 (앱의 자바 코드와 같은 규칙) ── */
-function placeName(t) { const m = /^(.+)-(\d+)$/.exec(t || ''); return m ? `${m[1]} ${m[2]}번` : (t || ''); }
+function placeName(t) {            // 기본-7 → 기본 7번, 기본-포장1 → 포장 1번
+  const m = /^(.+?)-(\D*)(\d+)$/.exec(t || '');
+  return m ? `${m[2] || m[1]} ${m[3]}번` : (t || '');
+}
 function buildAnnounce(o, mode) {
   const place = placeName(o.table);
   const items = o.lines.filter(l => l.item && !l.hide && !l.item.voided).map(l => l.item);

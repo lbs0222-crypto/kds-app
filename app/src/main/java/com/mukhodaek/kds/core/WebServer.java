@@ -77,8 +77,12 @@ class WebServer {
             if (first.length < 2) { c.close(); return; }
             String method = first[0].toUpperCase(Locale.ROOT);
             String path = first[1];
+            String query = "";
             int q = path.indexOf('?');
-            if (q >= 0) path = path.substring(0, q);
+            if (q >= 0) {
+                query = path.substring(q + 1);
+                path = path.substring(0, q);
+            }
             int len = 0;
             for (int i = 1; i < lines.length; i++) {
                 int k = lines[i].indexOf(':');
@@ -98,8 +102,8 @@ class WebServer {
                 body = new String(bb, 0, off, StandardCharsets.UTF_8);
             }
             Kds.Resp resp;
-            if (method.equals("GET") || method.equals("HEAD")) resp = kds.get(path);
-            else if (method.equals("POST")) resp = kds.post(path, body);
+            if (method.equals("GET") || method.equals("HEAD")) resp = kds.get(path, query);
+            else if (method.equals("POST")) resp = kds.post(path, query, body);
             else resp = Kds.notFound();
             OutputStream out = c.getOutputStream();
             String status = resp.status == 200 ? "200 OK" : resp.status + " Not Found";

@@ -142,7 +142,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202l</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202m</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -180,6 +180,7 @@
   <div class="modal-header"><h3>⚙ 주방모니터 설정</h3><button class="x" onclick="closeModal('settings-modal')">✕</button></div>
   <div class="group">
     <label>🌐 연결 정보 (OKPOS 주방프린터에 입력)</label>
+    <div class="small">이 태블릿 ID: <b id="dev-id"></b> · 체크와 완료는 태블릿마다 따로 저장돼요</div>
     <div class="small">PC IP 주소</div>
     <div class="ip-box"><span class="ip-val" id="detected-ip">확인 중...</span><button class="btn sm" onclick="copyText('detected-ip', this)">IP 복사</button></div>
     <div class="small">다른 태블릿 접속 주소</div>
@@ -263,9 +264,21 @@ applyFonts();
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
 
+/* 태블릿마다 체크/완료를 따로 저장하기 위한 이 태블릿의 이름표(ID) */
+function getDevId() {
+  const q = /[?&]dev=([A-Za-z0-9_-]+)/.exec(location.search);   // 앱은 주소에 기기 ID를 넣어 줌
+  if (q) return q[1];
+  try {
+    let d = localStorage.getItem('kds_dev_id');
+    if (!d) { d = 't' + Math.random().toString(36).slice(2, 10); localStorage.setItem('kds_dev_id', d); }
+    return d;
+  } catch(e) { return 'default'; }
+}
+const DEV = getDevId();
+
 async function api(path, body) {
   const opt = body !== undefined ? { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) } : {};
-  const r = await fetch(path, opt);
+  const r = await fetch(path + (path.includes('?') ? '&' : '?') + 'dev=' + encodeURIComponent(DEV), opt);
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
@@ -642,6 +655,7 @@ function toggleSummary() { showSummary = !showSummary; $('summary-bar').style.di
 function closeModal(id) { $(id).style.display = 'none'; }
 
 function openSettings() {
+  $('dev-id').innerText = DEV;
   $('crash-box').style.display = serverCfg.last_crash ? 'block' : 'none';
   $('crash-text').innerText = serverCfg.last_crash || '';
   $('cfg-voice-mode').value = serverCfg.voice_mode || 'full';

@@ -28,7 +28,7 @@ import android.webkit.WebViewClient;
 
 /** 주문 화면: 전체화면 + 화면 꺼짐 방지 + 웹뷰로 주문서 표시 */
 public class MainActivity extends Activity {
-    private static final String URL = "http://127.0.0.1:" + KdsService.WEB_PORT + "/?app=1";
+    private String URL = "http://127.0.0.1:" + KdsService.WEB_PORT + "/?app=1";
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -38,6 +38,12 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         KdsService.start(this);
+        // 태블릿마다 체크/완료를 따로 저장: 이 기기 고유 ID를 화면 주소에 붙임
+        try {
+            String aid = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (aid != null && !aid.isEmpty()) URL += "&dev=a" + aid.replaceAll("[^A-Za-z0-9]", "");
+        } catch (Exception ignored) {
+        }
 
         createWebView();
         handler.postDelayed(() -> web.loadUrl(URL), 700);

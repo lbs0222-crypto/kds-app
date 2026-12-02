@@ -37,8 +37,12 @@ public class Kds {
     private final File configFile, ordersFile;
 
     private Map<String, Object> config;
-    private List<Object> orders = new ArrayList<>();
-    private List<Object> completed = new ArrayList<>();
+    private List<Object> orders = new ArrayList<>();          // 들어온 주문 (모든 태블릿 공통, 12시간 보관)
+    /** 태블릿별 상태: dev → {checked: {"주문id:줄번호": true}, done: {"주문id": 완료시각}, seen: 마지막 접속} */
+    private Map<String, Object> devices = new LinkedHashMap<>();
+    private List<Object> legacyDone = new ArrayList<>();      // 예전 버전에서 완료됐던 주문 id
+    private static final long KEEP_MS = 12L * 60 * 60 * 1000;     // 주문 보관 12시간
+    private static final long NEW_DEV_HIDE_MS = 60L * 60 * 1000;  // 새 태블릿은 1시간 넘은 주문은 완료로 시작
     private long seq = 1;
 
     private final PrinterServer printer = new PrinterServer(this);
@@ -102,14 +106,20 @@ public class Kds {
         if (!config.containsKey("menu_prices")) config.put("menu_prices", new LinkedHashMap<String, Object>());
         Object o = readJson(ordersFile);
         if (o instanceof Map) {
-            Object a = ((Map<String, Object>) o).get("orders");
-            Object b = ((Map<String, Object>) o).get("completed");
-            if (a instanceof List) orders = (List<Object>) a;
-            if (b instanceof List) completed = (List<Object>) b;
+            Map<String, Object> m = (Map<String, Object>) o;
+            if (m.get("orders") instanceof List) orders = (List<Object>) m.get("orders");
+            if (m.get("devices") instanceof Map) devices = (Map<String, Object>) m.get("devices");
+            if (m.get("legacy_done") instanceof List) legacyDone = (List<Object>) m.get("legacy_done");
+            if (m.get("completed") instanceof List) {          // 예전 형식 → 완료 주문도 목록에 합치고 '예전 완료'로 표시
+                for (Object x : (List<Object>) m.get("completed")) {
+                    orders.add(x);
+                    legacyDone.add(id(x));
+                }
+                sortOrders();
+            }
         }
         long max = 0;
         for (Object x : orders) max = Math.max(max, id(x));
-        for (Object x : completed) max = Math.max(max, id(x));
         seq = max + 1;
     }
 
@@ -146,8 +156,102 @@ public class Kds {
     private void saveOrders() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("orders", orders);
-        m.put("completed", completed);
+        m.put("devices", devices);
+        m.put("legacy_done", legacyDone);
         writeJson(ordersFile, m);
+    }
+
+    /** 오래된 주문 정리 (12시간, 최대 400건) */
+    private void prune() {
+        long cut = System.currentTimeMillis() - KEEP_MS;
+        Iterator<Object> it = orders.iterator();
+        while (it.hasNext()) {
+            Object ts = ((Map<String, Object>) it.next()).get("created_ts");
+            if (ts instanceof Number && ((Number) ts).longValue() < cut) it.remove();
+        }
+        while (orders.size() > 400) orders.remove(0);
+        java.util.Set<String> alive = new java.util.HashSet<>();
+        for (Object x : orders) alive.add(String.valueOf(id(x)));
+        for (Object d : devices.values()) {
+            Map<String, Object> st = (Map<String, Object>) d;
+            ((Map<String, Object>) st.get("done")).keySet().retainAll(alive);
+            Iterator<String> ck = ((Map<String, Object>) st.get("checked")).keySet().iterator();
+            while (ck.hasNext()) if (!alive.contains(ck.next().split(":")[0])) ck.remove();
+        }
+        List<Object> keepLegacy = new ArrayList<>();
+        for (Object x : legacyDone) if (alive.contains(String.valueOf(((Number) x).longValue()))) keepLegacy.add(x);
+        legacyDone = keepLegacy;
+    }
+
+    static String devId(String query) {
+        if (query != null) {
+            for (String kv : query.split("&")) {
+                if (kv.startsWith("dev=")) {
+                    String v = kv.substring(4).replaceAll("[^A-Za-z0-9_-]", "");
+                    if (!v.isEmpty()) return v.length() > 40 ? v.substring(0, 40) : v;
+                }
+            }
+        }
+        return "default";
+    }
+
+    /** 태블릿 상태 가져오기. 처음 보는 태블릿은 1시간 넘은 주문·예전 완료 주문을 완료로 두고 시작 */
+    private Map<String, Object> dev(String id) {
+        Map<String, Object> st = (Map<String, Object>) devices.get(id);
+        if (st == null) {
+            st = new LinkedHashMap<>();
+            Map<String, Object> done = new LinkedHashMap<>();
+            long now = System.currentTimeMillis();
+            java.util.Set<Long> legacy = new java.util.HashSet<>();
+            for (Object x : legacyDone) legacy.add(((Number) x).longValue());
+            for (Object x : orders) {
+                Object ts = ((Map<String, Object>) x).get("created_ts");
+                boolean old = ts instanceof Number && ((Number) ts).longValue() < now - NEW_DEV_HIDE_MS;
+                if (old || legacy.contains(id(x))) done.put(String.valueOf(id(x)), now);
+            }
+            st.put("checked", new LinkedHashMap<String, Object>());
+            st.put("done", done);
+            devices.put(id, st);
+        }
+        st.put("seen", System.currentTimeMillis());
+        return st;
+    }
+
+    private static Map<String, Object> doneMap(Map<String, Object> st) { return (Map<String, Object>) st.get("done"); }
+
+    private static Map<String, Object> checkedMap(Map<String, Object> st) { return (Map<String, Object>) st.get("checked"); }
+
+    /** 이 태블릿 기준 체크 상태를 넣은 주문 복사본 */
+    private static Map<String, Object> viewOf(Map<String, Object> order, Map<String, Object> st) {
+        Map<String, Object> v = new LinkedHashMap<>(order);
+        List<Object> lines = new ArrayList<>();
+        int i = 0;
+        String oid = String.valueOf(id(order));
+        Map<String, Object> ck = checkedMap(st);
+        for (Object l : (List<Object>) order.get("lines")) {
+            Map<String, Object> c = new LinkedHashMap<>((Map<String, Object>) l);
+            c.put("checked", ck.containsKey(oid + ":" + i));
+            lines.add(c);
+            i++;
+        }
+        v.put("lines", lines);
+        Object d = doneMap(st).get(oid);
+        if (d instanceof Number) {
+            long ts = ((Number) d).longValue();
+            v.put("done_ts", ts);
+            v.put("done_time", new SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(new Date(ts)));
+        }
+        return v;
+    }
+
+    /** 이 태블릿에서 완료한 주문 (최근 완료가 앞, 최대 20건) */
+    private List<Map<String, Object>> doneList(Map<String, Object> st) {
+        List<Map<String, Object>> l = new ArrayList<>();
+        Map<String, Object> done = doneMap(st);
+        for (Object x : orders) if (done.containsKey(String.valueOf(id(x)))) l.add((Map<String, Object>) x);
+        Collections.sort(l, (a, b) -> Long.compare(
+                ((Number) done.get(String.valueOf(id(b)))).longValue(), ((Number) done.get(String.valueOf(id(a)))).longValue()));
+        return l.size() > 20 ? l.subList(0, 20) : l;
     }
 
     // ───────── 도우미 ─────────
@@ -197,6 +301,7 @@ public class Kds {
             orders.add(order);
             seq++;
             applyCancelToOriginal(order);
+            prune();
             saveOrders();
         }
         Listener l = listener;
@@ -314,16 +419,25 @@ public class Kds {
 
     static Resp notFound() { return new Resp(404, "application/json; charset=utf-8", "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8)); }
 
-    public Resp get(String path) {
+    public Resp get(String path) { return get(path, ""); }
+
+    public Resp get(String path, String query) {
         if (path.equals("/") || path.equals("/index.html")) {
             return new Resp(200, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8));
         }
         if (path.equals("/api/orders")) {
             String ip = localIp();
             synchronized (this) {
+                Map<String, Object> st = dev(devId(query));
+                Map<String, Object> done = doneMap(st);
+                List<Object> view = new ArrayList<>();
+                for (Object x : orders) {
+                    if (!done.containsKey(String.valueOf(id(x)))) view.add(viewOf((Map<String, Object>) x, st));
+                }
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("orders", orders);
-                m.put("completed_count", (long) completed.size());
+                m.put("orders", view);
+                m.put("completed_count", (long) doneList(st).size());
+                m.put("device", devId(query));
                 m.put("printer_error", printer.error);
                 m.put("printer_port_now", (long) port());
                 m.put("last_pos_ts", lastPosTs);
@@ -347,15 +461,18 @@ public class Kds {
         }
         if (path.equals("/api/completed")) {
             synchronized (this) {
-                List<Object> rev = new ArrayList<>(completed);
-                Collections.reverse(rev);
-                return json(rev);
+                Map<String, Object> st = dev(devId(query));
+                List<Object> out = new ArrayList<>();
+                for (Map<String, Object> x : doneList(st)) out.add(viewOf(x, st));
+                return json(out);
             }
         }
         return notFound();
     }
 
-    public Resp post(String path, String body) {
+    public Resp post(String path, String body) { return post(path, "", body); }
+
+    public Resp post(String path, String query, String body) {
         Map<String, Object> data;
         try {
             Object o = Json.parse(body == null || body.isEmpty() ? "{}" : body);
@@ -366,74 +483,37 @@ public class Kds {
         boolean restartPrinter = false;
         synchronized (this) {
             switch (path) {
-                case "/api/toggle": {
-                    long oid = num(data.get("id"), -1);
-                    int idx = num(data.get("idx"), -1);
-                    for (Object o : orders) {
-                        if (id(o) != oid) continue;
-                        List<Object> lines = (List<Object>) ((Map<String, Object>) o).get("lines");
-                        if (idx >= 0 && idx < lines.size()) {
-                            Map<String, Object> row = (Map<String, Object>) lines.get(idx);
-                            row.put("checked", !truthy(row.get("checked")));
-                            saveOrders();
-                        }
-                        break;
-                    }
+                case "/api/toggle":
+                case "/api/check": {   // 이 태블릿에서만 체크
+                    Map<String, Object> st = dev(devId(query));
+                    String key = num(data.get("id"), -1) + ":" + num(data.get("idx"), -1);
+                    Map<String, Object> ck = checkedMap(st);
+                    boolean val = path.equals("/api/toggle") ? !ck.containsKey(key) : truthy(data.get("checked"));
+                    if (val) ck.put(key, true);
+                    else ck.remove(key);
+                    saveOrders();
                     break;
                 }
-                case "/api/check": {   // 체크 값을 그대로 저장 (토글보다 안전)
-                    long oid = num(data.get("id"), -1);
-                    int idx = num(data.get("idx"), -1);
-                    for (Object o : orders) {
-                        if (id(o) != oid) continue;
-                        List<Object> lines = (List<Object>) ((Map<String, Object>) o).get("lines");
-                        if (idx >= 0 && idx < lines.size()) {
-                            ((Map<String, Object>) lines.get(idx)).put("checked", truthy(data.get("checked")));
-                            saveOrders();
-                        }
-                        break;
-                    }
-                    break;
-                }
-                case "/api/done": {
-                    long oid = num(data.get("id"), -1);
-                    Iterator<Object> itr = orders.iterator();
-                    while (itr.hasNext()) {
-                        Map<String, Object> o = (Map<String, Object>) itr.next();
-                        if (id(o) == oid) {
-                            itr.remove();
-                            o.put("done_time", nowTime());
-                            o.put("done_ts", System.currentTimeMillis());
-                            completed.add(o);
-                            while (completed.size() > 20) completed.remove(0);
-                            saveOrders();
-                            break;
-                        }
-                    }
+                case "/api/done": {    // 이 태블릿에서만 완료
+                    Map<String, Object> st = dev(devId(query));
+                    doneMap(st).put(String.valueOf(num(data.get("id"), -1)), System.currentTimeMillis());
+                    saveOrders();
                     break;
                 }
                 case "/api/restore": {
+                    Map<String, Object> st = dev(devId(query));
                     Object ids = data.get("ids");
                     if (ids instanceof List) {
-                        List<Long> want = new ArrayList<>();
-                        for (Object x : (List<Object>) ids) want.add((long) num(x, -1));
-                        Iterator<Object> itr = completed.iterator();
-                        while (itr.hasNext()) {
-                            Object o = itr.next();
-                            if (want.contains(id(o))) {
-                                itr.remove();
-                                orders.add(o);
-                            }
-                        }
-                        sortOrders();
+                        for (Object x : (List<Object>) ids) doneMap(st).remove(String.valueOf(num(x, -1)));
                         saveOrders();
                     }
                     break;
                 }
                 case "/api/undo": {
-                    if (!completed.isEmpty()) {
-                        orders.add(completed.remove(completed.size() - 1));
-                        sortOrders();
+                    Map<String, Object> st = dev(devId(query));
+                    List<Map<String, Object>> l = doneList(st);
+                    if (!l.isEmpty()) {
+                        doneMap(st).remove(String.valueOf(id(l.get(0))));
                         saveOrders();
                     }
                     break;

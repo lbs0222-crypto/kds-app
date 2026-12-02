@@ -253,9 +253,29 @@ public final class TicketParser {
         return new String[]{table, orderNo};
     }
 
+    static final Pattern QTY_KIND_ONLY = rx("^(\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
+    static final Pattern KIND_ONLY = rx("^(신규|추가|취소|변경|반품|서비스)$");
+
+    /** 메뉴 이름이 길어서 두 줄로 찍힌 것을 한 줄로 합침
+     *  "무늬오징어소금김밥" + "2 신규" → "무늬오징어소금김밥 2 신규" */
+    static List<String> mergeWrapped(List<String> lines) {
+        List<String> out = new ArrayList<>();
+        for (String ln : lines) {
+            if (!out.isEmpty() && (QTY_KIND_ONLY.matcher(ln).matches() || KIND_ONLY.matcher(ln).matches())) {
+                String prev = out.get(out.size() - 1);
+                if (!shouldHide(prev) && !isInfoLine(prev) && !OKPOS_ITEM.matcher(prev).matches()) {
+                    out.set(out.size() - 1, prev + " " + ln);
+                    continue;
+                }
+            }
+            out.add(ln);
+        }
+        return out;
+    }
+
     public static List<Object> buildOrderLines(List<String> lines) {
         List<Object> out = new ArrayList<>();
-        for (String ln : lines) {
+        for (String ln : mergeWrapped(lines)) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("text", ln);
             if (shouldHide(ln)) {

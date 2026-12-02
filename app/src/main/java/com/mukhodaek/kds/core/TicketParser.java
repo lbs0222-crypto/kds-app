@@ -153,7 +153,7 @@ public final class TicketParser {
     static final String[] TAKEOUT = {"포장", "테이크아웃", "TAKEOUT", "Takeout", "배달", "배민", "쿠팡", "요기요", "땡겨요"};
     static final String[] IGNORE = {"테이블", "포장", "배달", "주문", "합계", "총액", "결제", "승인", "매장", "전화",
             "일시", "영수증", "---", "===", "부가세", "카드", "현금", "POS", "담당"};
-    static final String[] INFO = {"테이블", "포장", "배달", "주문", "일시", "영수증", "번호", "POS", "담당", "합계", "총",
+    static final String[] INFO = {"테이블", "포장", "배달", "주문", "일시", "영수증", "번호", "POS", "담당", "합계", "총액", "총계", "총수량", "총금액",
             "수량", "구분", "결제", "승인", "전화", "주소", "요청", "---", "===", "***", "###", "매장", "No.", "NO."};
 
     static final Pattern CANCEL_MARK = rx("[\\[\\(<【]?\\s*(?:취소|CANCEL|Cancel)\\s*[\\]\\)>】]?");
@@ -257,26 +257,47 @@ public final class TicketParser {
     static final Pattern QTY_KIND_ONLY = rx("^(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
     static final Pattern KIND_ONLY = rx("^(신규|추가|취소|변경|반품|서비스)$");
 
+    static final String[] STRICT_INFO = {"테이블", "주문", "일시", "영수증", "번호", "POS", "담당", "합계", "총액", "결제", "승인", "전화", "주소"};
+    static final String[] MARKER_LINES = {"포장", "[포장]", "매장", "[매장]", "배달", "[배달]", "테이크아웃"};
+
+    /** OKPOS 주방주문서 형식인지 (메뉴 줄이 '이름 수량 구분'으로 끝남) */
+    static boolean isOkposFormat(List<String> lines) {
+        for (String l : lines) {
+            if (OKPOS_ITEM.matcher(l).matches() || QTY_KIND_ONLY.matcher(l).matches()) return true;
+            if (l.contains("수량") && l.contains("구분")) return true;
+        }
+        return false;
+    }
+
     /** 수량/구분이 없는 이름 조각인지 (머리글·요청사항·메뉴 줄은 제외) */
-    static boolean isFragment(String ln) {
-        return !(shouldHide(ln) || isInfoLine(ln) || REQ.matcher(ln).find()
-                || OKPOS_ITEM.matcher(ln).matches() || parseLineItem(ln) != null || parseLoose(ln) != null);
+    static boolean isFragment(String ln, boolean okpos, boolean inBody) {
+        if (shouldHide(ln) || REQ.matcher(ln).find() || OKPOS_ITEM.matcher(ln).matches()) return false;
+        if (okpos) {   // OKPOS 형식: '수량 구분'으로 안 끝나는 줄 = 이름 조각 (예: "새우튀김 5", "포장용 초장")
+            if (ln.contains(":")) return false;
+            String compact = ln.replace(" ", "");
+            for (String m : MARKER_LINES) if (compact.equals(m)) return false;
+            return inBody || !containsAny(ln, STRICT_INFO);   // '메뉴명' 머리줄 아래는 전부 메뉴 영역
+        }
+        return !(isInfoLine(ln) || parseLineItem(ln) != null || parseLoose(ln) != null);
     }
 
     /** 메뉴 이름이 길어서 여러 줄로 찍힌 것을 한 줄로 합침
      *  "무늬오징어소금김밥" + "2 신규"         → "무늬오징어소금김밥 2 신규"
      *  "오늘의산지직송곰치탕" + "(지리) 1 추가" → "오늘의산지직송곰치탕(지리) 1 추가" */
     static List<String> mergeWrapped(List<String> lines) {
+        boolean okpos = isOkposFormat(lines);
         List<String> out = new ArrayList<>();
+        boolean inBody = false;
         for (String ln : lines) {
+            if (ln.replace(" ", "").startsWith("메뉴명")) inBody = true;
             if (!out.isEmpty() && (QTY_KIND_ONLY.matcher(ln).matches() || KIND_ONLY.matcher(ln).matches())
-                    && isFragment(out.get(out.size() - 1))) {
+                    && isFragment(out.get(out.size() - 1), okpos, inBody)) {
                 out.set(out.size() - 1, out.get(out.size() - 1) + " " + ln);
                 continue;
             }
             if (OKPOS_ITEM.matcher(ln).matches()) {
                 int k = 0;
-                while (k < 2 && out.size() > k && isFragment(out.get(out.size() - 1 - k))) k++;
+                while (k < 2 && out.size() > k && isFragment(out.get(out.size() - 1 - k), okpos, inBody)) k++;
                 if (k > 0) {
                     StringBuilder head = new StringBuilder();
                     for (int j = out.size() - k; j < out.size(); j++) head.append(out.get(j));
@@ -332,8 +353,11 @@ public final class TicketParser {
             for (Map<String, Object> it : items) if (!Boolean.TRUE.equals(it.get("cancel"))) { all = false; break; }
             if (all) return "cancel";
         }
-        StringBuilder sb = new StringBuilder();
-        for (String l : lines) sb.append(l).append(' ');
+        StringBuilder sb = new StringBuilder();   // 메뉴 이름(예: 포장용 초장)은 빼고 판단
+        for (Object r : sLines) {
+            Map<String, Object> m = (Map<String, Object>) r;
+            if (m.get("item") == null) sb.append(m.get("text")).append(' ');
+        }
         if (containsAny(sb.toString(), TAKEOUT)) return "takeout";
         return "table";
     }

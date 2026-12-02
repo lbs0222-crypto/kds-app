@@ -142,7 +142,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202i</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202l</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -400,7 +400,7 @@ function renderOrders() {
     }).join('');
     return `<div class="card type-${o.type} ${statusClass(ms)} ${allChecked ? 'allchecked' : ''}" data-ts="${o.created_ts}">
       <div class="top">
-        <div class="row1"><span>● ${o.table ? esc(o.table) : (TYPE_LABEL[o.type] || '주문')}${o.type === 'cancel' && o.table ? ' 취소' : ''} <span class="ono">#${esc(o.order_no || o.id)}</span></span><span class="clock">${esc(o.time)}</span></div>
+        <div class="row1"><span>● ${o.table ? esc(tableLabel(o.table)) : (TYPE_LABEL[o.type] || '주문')}${o.type === 'cancel' && o.table ? ' 취소' : ''} <span class="ono">#${esc(o.order_no || o.id)}</span></span><span class="clock">${esc(o.time)}</span></div>
         <div class="row2">${hasCancel ? '<span class="has-cancel">취소 포함</span>' : ''}<span class="elapsed">${CLOCK_SVG}<span class="et">${fmtElapsed(ms)}</span></span></div>
       </div>
       <div class="body"><div class="lines">${lines}</div>
@@ -457,9 +457,14 @@ function explainPos() {
 }
 
 /* ── 음성 안내 문장 만들기 (앱의 자바 코드와 같은 규칙) ── */
-function placeName(t) {            // 기본-7 → 기본 7번, 기본-포장1 → 포장 1번
+/* 포스 테이블 이름 보기 좋게: 기본-7 → 테이블 7, 기본-포장1 → 포장 1 */
+function tableLabel(t) {
   const m = /^(.+?)-(\D*)(\d+)$/.exec(t || '');
-  return m ? `${m[2] || m[1]} ${m[3]}번` : (t || '');
+  return m ? `${m[2] || '테이블'} ${m[3]}` : (t || '');
+}
+function placeName(t) {            // 음성: 테이블 7번, 포장 1번
+  const m = /^(.+?)-(\D*)(\d+)$/.exec(t || '');
+  return m ? `${m[2] || '테이블'} ${m[3]}번` : (t || '');
 }
 function buildAnnounce(o, mode) {
   const place = placeName(o.table);
@@ -589,7 +594,7 @@ function lineHtmlRO(l) {
   return `<div class="info sub">${esc(l.text)}</div>`;
 }
 function doneCardHtml(o) {
-  const title = (o.table || TYPE_LABEL[o.type] || '주문') + (o.type === 'cancel' && o.table ? ' 취소' : '');
+  const title = (o.table ? tableLabel(o.table) : (TYPE_LABEL[o.type] || '주문')) + (o.type === 'cancel' && o.table ? ' 취소' : '');
   const cook = o.done_ts ? fmtElapsed(o.done_ts - o.created_ts) : '-';
   return `<div class="card done type-${o.type}" data-id="${o.id}" onclick="toggleDone(${o.id}, this)">
     <span class="selmark"></span>

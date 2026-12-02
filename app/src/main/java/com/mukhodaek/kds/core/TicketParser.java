@@ -257,16 +257,31 @@ public final class TicketParser {
     static final Pattern QTY_KIND_ONLY = rx("^(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
     static final Pattern KIND_ONLY = rx("^(신규|추가|취소|변경|반품|서비스)$");
 
-    /** 메뉴 이름이 길어서 두 줄로 찍힌 것을 한 줄로 합침
-     *  "무늬오징어소금김밥" + "2 신규" → "무늬오징어소금김밥 2 신규" */
+    /** 수량/구분이 없는 이름 조각인지 (머리글·요청사항·메뉴 줄은 제외) */
+    static boolean isFragment(String ln) {
+        return !(shouldHide(ln) || isInfoLine(ln) || REQ.matcher(ln).find()
+                || OKPOS_ITEM.matcher(ln).matches() || parseLineItem(ln) != null || parseLoose(ln) != null);
+    }
+
+    /** 메뉴 이름이 길어서 여러 줄로 찍힌 것을 한 줄로 합침
+     *  "무늬오징어소금김밥" + "2 신규"         → "무늬오징어소금김밥 2 신규"
+     *  "오늘의산지직송곰치탕" + "(지리) 1 추가" → "오늘의산지직송곰치탕(지리) 1 추가" */
     static List<String> mergeWrapped(List<String> lines) {
         List<String> out = new ArrayList<>();
         for (String ln : lines) {
-            if (!out.isEmpty() && (QTY_KIND_ONLY.matcher(ln).matches() || KIND_ONLY.matcher(ln).matches())) {
-                String prev = out.get(out.size() - 1);
-                if (!shouldHide(prev) && !isInfoLine(prev) && !OKPOS_ITEM.matcher(prev).matches()) {
-                    out.set(out.size() - 1, prev + " " + ln);
-                    continue;
+            if (!out.isEmpty() && (QTY_KIND_ONLY.matcher(ln).matches() || KIND_ONLY.matcher(ln).matches())
+                    && isFragment(out.get(out.size() - 1))) {
+                out.set(out.size() - 1, out.get(out.size() - 1) + " " + ln);
+                continue;
+            }
+            if (OKPOS_ITEM.matcher(ln).matches()) {
+                int k = 0;
+                while (k < 2 && out.size() > k && isFragment(out.get(out.size() - 1 - k))) k++;
+                if (k > 0) {
+                    StringBuilder head = new StringBuilder();
+                    for (int j = out.size() - k; j < out.size(); j++) head.append(out.get(j));
+                    for (int j = 0; j < k; j++) out.remove(out.size() - 1);
+                    ln = head + ln;
                 }
             }
             out.add(ln);

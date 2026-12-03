@@ -75,6 +75,9 @@
   .cb { flex:none; width:20px; height:20px; border:2px solid #555; border-radius:4px; background:#fff; position:relative; }
   .nm { flex:1; word-break:keep-all; }
   .q { font-weight:800; min-width:24px; text-align:right; }
+  /* 수량 2개 이상은 빨간 바탕 숫자로 눈에 띄게 */
+  .q.multi { background:#e53935; color:#fff; border-radius:8px; padding:0 9px; min-width:34px; text-align:center; font-weight:900; }
+  .item.checked .q.multi { background:#ef9a9a; }
   .item.hl { animation:hlBlink 3s; }
   @keyframes hlBlink { 0%,20%,40%,60% { background:#fff176; box-shadow:0 0 0 3px #fbc02d inset; } 10%,30%,50% { background:#fffde7; } 100% { background:transparent; } }
   .card.allchecked { box-shadow:0 0 0 4px #43a047, 0 4px 12px rgba(0,0,0,.35); }
@@ -149,7 +152,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202q</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202r</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -421,7 +424,7 @@ function renderOrders() {
       }
       if (l.item) {
         return `<div class="item ${l.checked ? 'checked' : ''}" data-name="${esc(l.item.name)}" onclick="toggleLine(${o.id},${i})">
-          <span class="cb"></span><span class="nm">${esc(l.item.name)}${l.item.kind === '추가' ? ' <span class="addtag">추가</span>' : ''}</span><span class="q">${l.item.qty}</span></div>`;
+          <span class="cb"></span><span class="nm">${esc(l.item.name)}${l.item.kind === '추가' ? ' <span class="addtag">추가</span>' : ''}</span><span class="q ${l.item.qty >= 2 ? 'multi' : ''}">${l.item.qty}</span></div>`;
       }
       if (l.req) return `<div class="req">📝 ${esc(l.text)}</div>`;
       const main = /테이블|포장|배달|취소|T\d|#\d/.test(l.text) && firstInfo;
@@ -634,7 +637,7 @@ function lineHtmlRO(l) {
   }
   if (l.item || l.check) {
     const nm = l.item ? esc(l.item.name) + (l.item.kind === '추가' ? ' <span class="addtag">추가</span>' : '') : esc(l.text);
-    return `<div class="item ${l.checked ? 'checked' : ''}"><span class="cb"></span><span class="nm">${nm}</span><span class="q">${l.item ? l.item.qty : ''}</span></div>`;
+    return `<div class="item ${l.checked ? 'checked' : ''}"><span class="cb"></span><span class="nm">${nm}</span><span class="q ${l.item && l.item.qty >= 2 ? 'multi' : ''}">${l.item ? l.item.qty : ''}</span></div>`;
   }
   if (l.req) return `<div class="req">📝 ${esc(l.text)}</div>`;
   return `<div class="info sub">${esc(l.text)}</div>`;

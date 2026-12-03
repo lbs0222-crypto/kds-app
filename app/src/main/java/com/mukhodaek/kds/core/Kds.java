@@ -34,7 +34,9 @@ public class Kds {
     private final File dir;
     private final String html;
     private final int webPort;
-    private final File configFile, ordersFile;
+    private final File configFile, ordersFile, itemsFile;
+    /** 오늘 품목별 수량 {date, orders, menus:{이름: 수량}} — 새벽 5시 기준으로 하루가 바뀜 */
+    private Map<String, Object> itemStats;
 
     private Map<String, Object> config;
     private List<Object> orders = new ArrayList<>();          // 들어온 주문 (모든 태블릿 공통, 12시간 보관)
@@ -61,6 +63,7 @@ public class Kds {
         this.webPort = webPort;
         this.configFile = new File(dir, "kds_config.json");
         this.ordersFile = new File(dir, "kds_orders.json");
+        this.itemsFile = new File(dir, "kds_item_stats.json");
         this.web = new WebServer(this, webPort);
         load();
     }
@@ -121,6 +124,8 @@ public class Kds {
         long max = 0;
         for (Object x : orders) max = Math.max(max, id(x));
         seq = max + 1;
+        Object is = readJson(itemsFile);
+        itemStats = is instanceof Map ? (Map<String, Object>) is : null;
     }
 
     private static Object readJson(File f) {
@@ -159,6 +164,45 @@ public class Kds {
         m.put("devices", devices);
         m.put("legacy_done", legacyDone);
         writeJson(ordersFile, m);
+    }
+
+    // ───────── 오늘 품목별 집계 ─────────
+    static String businessDay() {   // 새벽 5시 전 주문은 전날 영업으로
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.KOREA).format(new Date(System.currentTimeMillis() - 5L * 60 * 60 * 1000));
+    }
+
+    private Map<String, Object> items() {
+        String day = businessDay();
+        if (itemStats == null || !day.equals(str(itemStats.get("date")))) {
+            itemStats = new LinkedHashMap<>();
+            itemStats.put("date", day);
+            itemStats.put("orders", 0L);
+            itemStats.put("menus", new LinkedHashMap<String, Object>());
+        }
+        return itemStats;
+    }
+
+    /** 새 주문서의 메뉴를 품목별 수량에 더하고, 취소 메뉴는 뺌 */
+    private void recordItems(List<Object> sLines) {
+        Map<String, Object> st = items();
+        Map<String, Object> menus = (Map<String, Object>) st.get("menus");
+        boolean hasNew = false;
+        for (Object r : sLines) {
+            Map<String, Object> it = (Map<String, Object>) ((Map<String, Object>) r).get("item");
+            if (it == null) continue;
+            String name = str(it.get("name"));
+            long q = ((Number) it.get("qty")).longValue();
+            long cur = menus.get(name) instanceof Number ? ((Number) menus.get(name)).longValue() : 0;
+            if (truthy(it.get("cancel"))) {
+                cur = Math.max(0, cur - q);
+            } else {
+                cur += q;
+                hasNew = true;
+            }
+            menus.put(name, cur);
+        }
+        if (hasNew) st.put("orders", ((Number) st.get("orders")).longValue() + 1);
+        writeJson(itemsFile, st);
     }
 
     /** 오래된 주문 정리 (12시간, 최대 400건) */
@@ -301,6 +345,7 @@ public class Kds {
             orders.add(order);
             seq++;
             applyCancelToOriginal(order);
+            try { recordItems(sLines); } catch (Exception ignored) {}
             prune();
             saveOrders();
         }
@@ -459,6 +504,9 @@ public class Kds {
                 return json(m);
             }
         }
+        if (path.equals("/api/items")) {
+            synchronized (this) { return json(items()); }
+        }
         if (path.equals("/api/completed")) {
             synchronized (this) {
                 Map<String, Object> st = dev(devId(query));
@@ -532,6 +580,10 @@ public class Kds {
                     restartPrinter = oldPort != port() || !oldBind.equals(bindIp());
                     break;
                 }
+                case "/api/items/reset":
+                    itemStats = null;
+                    writeJson(itemsFile, items());
+                    break;
                 case "/api/clear_crash":
                     new File(dir, "crash.txt").delete();
                     lastError = "";

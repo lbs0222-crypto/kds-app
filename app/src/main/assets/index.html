@@ -149,13 +149,14 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202o</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202p</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
     <button class="hbtn zoom" onclick="zoomStep(1)">가＋</button>
     <button class="hbtn" id="undo-btn" onclick="openCompleted()" disabled>↩ 완료 복구 (0)</button>
     <button class="hbtn" onclick="toggleSummary()">📊 합계 접기/펴기</button>
+    <button class="hbtn" onclick="openItems()">📋 품목 집계</button>
     <button class="hbtn" id="fs-btn" onclick="toggleFullscreen()">⛶ 전체화면</button>
     <button class="hbtn" onclick="openSettings()">⚙ 설정</button>
   </div>
@@ -169,6 +170,15 @@
 <div id="printer-error" style="display:none;margin:10px 18px 0;background:#c62828;color:#fff;font-weight:800;font-size:18px;padding:14px 16px;border-radius:10px;line-height:1.5"></div>
 <div id="summary-bar"><span class="sum-title">🔥 남은 조리 합계:</span><span id="summary-list"><span class="sum-empty">대기 중인 메뉴 없음</span></span></div>
 <div id="grid"></div>
+
+<!-- 오늘 품목별 집계 -->
+<div class="modal-backdrop" id="items-modal"><div class="modal-box">
+  <div class="modal-header"><h3>📋 오늘 품목별 주문</h3><button class="x" onclick="closeModal('items-modal')">✕</button></div>
+  <div class="total-banner"><div><span id="items-date"></span> 영업</div><div>주문 <span class="big" id="items-orders">0</span>건 · 메뉴 <span class="big" id="items-qty">0</span>개</div></div>
+  <table class="menu-table"><thead><tr><th style="width:48px">순위</th><th>메뉴</th><th class="num">수량</th></tr></thead><tbody id="items-body"></tbody></table>
+  <div class="small" style="margin-top:8px">* 새벽 5시 기준으로 하루가 바뀌어요 (오전 10시 ~ 새벽 1시 영업이 하루로 묶여요). 취소된 메뉴는 빠지고, 테스트 주문은 세지 않아요.</div>
+  <div class="modal-footer"><button class="btn red" onclick="resetItems()">🗑 오늘 집계 초기화</button><button class="btn gray" onclick="closeModal('items-modal')">닫기</button></div>
+</div></div>
 
 <!-- 완료 목록 모달 -->
 <div id="done-view" class="done-view">
@@ -513,6 +523,23 @@ function browserSpeak(text, rate) {
     speechSynthesis.speak(u);
     return true;
   } catch(e) { return false; }
+}
+async function openItems() {
+  let st = {};
+  try { st = await api('/api/items'); } catch(e) {}
+  const ent = Object.entries(st.menus || {}).filter(([, q]) => q > 0).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'));
+  $('items-date').innerText = (st.date || '').slice(5).replace('-', '월 ') + '일';
+  $('items-orders').innerText = st.orders || 0;
+  $('items-qty').innerText = ent.reduce((a, [, q]) => a + q, 0);
+  $('items-body').innerHTML = ent.length
+    ? ent.map(([n, q], i) => `<tr><td>${i + 1}</td><td>${esc(n)}</td><td class="num"><b>${q}</b>개</td></tr>`).join('')
+    : '<tr><td colspan="3" style="text-align:center;color:#888;padding:24px">아직 들어온 주문이 없어요</td></tr>';
+  $('items-modal').style.display = 'flex';
+}
+async function resetItems() {
+  if (!confirm('오늘 품목별 집계를 0으로 초기화할까요?')) return;
+  try { await api('/api/items/reset', {}); } catch(e) {}
+  openItems();
 }
 async function clearCrash() { try { await api('/api/clear_crash', {}); } catch(e) {} serverCfg.last_crash = ''; $('crash-box').style.display = 'none'; }
 async function voiceTest() {

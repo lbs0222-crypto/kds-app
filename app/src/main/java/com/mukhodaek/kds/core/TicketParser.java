@@ -157,7 +157,7 @@ public final class TicketParser {
             "수량", "구분", "결제", "승인", "전화", "주소", "요청", "---", "===", "***", "###", "매장", "No.", "NO."};
 
     static final Pattern CANCEL_MARK = rx("[\\[\\(<【]?\\s*(?:취소|CANCEL|Cancel)\\s*[\\]\\)>】]?");
-    static final Pattern OKPOS_ITEM = rx("^(.+?)\\s+(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");   // 취소 전표는 -1 처럼 마이너스
+    static final Pattern OKPOS_ITEM = rx("^(.+?)\\s+(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스|포장|배달)$");   // 취소 전표는 -1 처럼 마이너스
     static final Pattern ITEM_PRICE = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?\\s+(-?[\\d,]+)\\s*원?$");
     static final Pattern ITEM_QTY = rx("^(.+?)\\s+(-?\\d+)\\s*(?:개|EA|ea)?$");
     static final Pattern NUMSYM = rx("[\\d\\s:/.\\-#]+");
@@ -254,7 +254,7 @@ public final class TicketParser {
         return new String[]{table, orderNo};
     }
 
-    static final Pattern QTY_KIND_ONLY = rx("^(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스)$");
+    static final Pattern QTY_KIND_ONLY = rx("^(-?\\d{1,3})\\s+(신규|추가|취소|변경|반품|서비스|포장|배달)$");   // 포장 주문은 구분에 '포장'
     static final Pattern KIND_ONLY = rx("^(신규|추가|취소|변경|반품|서비스)$");
 
     static final String[] STRICT_INFO = {"테이블", "주문", "일시", "영수증", "번호", "POS", "담당", "합계", "총액", "결제", "승인", "전화", "주소"};
@@ -352,6 +352,10 @@ public final class TicketParser {
             boolean all = true;
             for (Map<String, Object> it : items) if (!Boolean.TRUE.equals(it.get("cancel"))) { all = false; break; }
             if (all) return "cancel";
+            for (Map<String, Object> it : items) {          // 구분 칸이 '포장'
+                String k = String.valueOf(it.get("kind"));
+                if (k.equals("포장") || k.equals("배달")) return "takeout";
+            }
         }
         StringBuilder sb = new StringBuilder();   // 메뉴 이름(예: 포장용 초장)은 빼고 판단
         for (Object r : sLines) {

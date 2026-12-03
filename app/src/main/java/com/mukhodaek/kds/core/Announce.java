@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** 주문 → 음성 안내 문장 (화면 쪽 buildAnnounce 와 같은 규칙)
- *  예) "새 주문. 기본 7번. 숙성회 1개, 공기밥 2개" / "취소. 기본 7번. 매운탕(대) 1개" */
+ *  예) "테이블 7번. 숙성회 1개, 공기밥 2개" / "취소. 기본 7번. 매운탕(대) 1개" */
 @SuppressWarnings("unchecked")
 public final class Announce {
     private Announce() {}
@@ -75,7 +75,7 @@ public final class Announce {
         for (Map<String, Object> it : items) if (!Kds.truthy(it.get("cancel"))) cook.add(it);
         boolean allAdd = !cook.isEmpty();
         for (Map<String, Object> it : cook) if (!"추가".equals(Kds.str(it.get("kind")))) { allAdd = false; break; }
-        String head = "takeout".equals(type) ? "포장 주문" : (allAdd ? "추가 주문" : "새 주문");
+        String head = "takeout".equals(type) ? "포장 주문" : (allAdd ? "추가 주문" : "");   // 새 주문은 멘트 없이
         List<Map<String, Object>> all = new ArrayList<>(cook);
         all.addAll(extra);
         return join(head, place, full ? menuText(all) : "", req ? "요청사항 있어요" : "");

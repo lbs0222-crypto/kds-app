@@ -149,7 +149,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202p</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202q</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -510,7 +510,7 @@ function buildAnnounce(o, mode) {
   const cook = items.filter(it => !it.cancel);
   const extra = o.lines.filter(l => !l.hide && !l.item && l.check && !l.cancel).map(l => ({ name: l.text, qty: 1 }));
   const all = cook.concat(extra);
-  const head = o.type === 'takeout' ? '포장 주문' : (cook.length && cook.every(it => it.kind === '추가') ? '추가 주문' : '새 주문');
+  const head = o.type === 'takeout' ? '포장 주문' : (cook.length && cook.every(it => it.kind === '추가') ? '추가 주문' : '');   // 새 주문은 멘트 없이
   const req = o.lines.some(l => l.req) ? '요청사항 있어요' : '';
   return [head, place, mode === 'full' ? menuText(all) : '', req].filter(Boolean).join('. ');
 }

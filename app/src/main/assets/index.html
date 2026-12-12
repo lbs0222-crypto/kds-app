@@ -50,7 +50,11 @@
   .row2 { display:flex; justify-content:flex-end; margin-top:6px; }
   /* 카드 머리 한 줄: 테이블 · 시각 · 경과시간 (주문서를 더 많이 보이게) */
   .row1.one { gap:8px; }
-  .row1.one .ttl { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row1.one .ttl { flex:1; min-width:0; display:flex; align-items:baseline; gap:6px; white-space:nowrap; overflow:hidden; }
+  .row1.one .tname { flex:none; }                        /* 테이블 이름은 잘리지 않음 */
+  .row1.one .ono { min-width:0; overflow:hidden; text-overflow:ellipsis; }   /* 좁으면 주문번호만 줄임 */
+  .row1.one .ctitle { flex:none; align-self:center; background:#fff; color:#6a1b9a; font-size:15px; font-weight:900; padding:1px 8px; border-radius:6px; }
+  .card.type-cancel .row1.one .clock { display:none; }   /* 취소 카드는 시각 대신 테이블을 크게 */
   .row1.one .clock { flex:none; font-size:15px; }
   .row1.one .elapsed { flex:none; }
   .row1.one .has-cancel { flex:none; margin-right:0; }
@@ -100,6 +104,15 @@
   .done-btn { margin-top:auto; width:100%; padding:13px; font-size:18px; font-weight:800; background:#2f6fd0; color:#fff; border:none; border-radius:8px; cursor:pointer; font-family:inherit; }
   .done-btn:active { background:#1d4f9e; }
   .empty { grid-column:1/-1; text-align:center; color:#8fb0ba; font-size:22px; padding:80px 0; }
+  /* 대기화면: 주문이 없을 때 고른 사진을 화면 가득 */
+  #idle-bg { display:none; position:fixed; inset:0; z-index:-1; background:#1d3b45 center 30% / cover no-repeat; }
+  #idle-bg::after { content:''; position:absolute; inset:0; background:linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,0) 35%, rgba(0,0,0,0) 70%, rgba(0,0,0,.55)); }
+  body.idle #idle-bg { display:block; }
+  body.idle { background:transparent; }
+  body.idle #summary-bar { display:none !important; }
+  body.idle .empty { position:fixed; left:0; right:0; bottom:28px; padding:0; color:#fff; }
+  body.idle .empty span { background:rgba(0,0,0,.45); padding:10px 22px; border-radius:999px; font-weight:800; }
+  .bg-preview { width:100%; height:150px; border-radius:10px; background:#ccc center 30% / cover no-repeat; margin-bottom:8px; display:flex; align-items:center; justify-content:center; color:#555; font-size:14px; }
 
   /* 모달 */
   .modal-backdrop { display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:999; justify-content:center; align-items:center; padding:16px; }
@@ -152,7 +165,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202r</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202s</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -172,6 +185,7 @@
 <div id="alarm" class="alarm"><span id="alarm-text">⚠️ 주문 수신 안 됨</span></div>
 <div id="printer-error" style="display:none;margin:10px 18px 0;background:#c62828;color:#fff;font-weight:800;font-size:18px;padding:14px 16px;border-radius:10px;line-height:1.5"></div>
 <div id="summary-bar"><span class="sum-title">🔥 남은 조리 합계:</span><span id="summary-list"><span class="sum-empty">대기 중인 메뉴 없음</span></span></div>
+<div id="idle-bg"></div>
 <div id="grid"></div>
 
 <!-- 오늘 품목별 집계 -->
@@ -243,6 +257,14 @@
       <select id="cfg-sum-font"><option value="17">작게</option><option value="20">보통</option><option value="24">크게</option><option value="28">매우 크게</option><option value="34">아주 크게</option></select></div>
     <div class="row"><span>경과시간 주황 / 빨강 (분)</span>
       <span><input type="number" id="cfg-warn" style="width:70px"> / <input type="number" id="cfg-late" style="width:70px"></span></div>
+  </div>
+  <div class="group">
+    <label>🖼 대기화면 사진 (주문이 없을 때 보여줌)</label>
+    <div class="bg-preview" id="bg-preview">사진 없음</div>
+    <input type="file" id="bg-file" accept="image/*" style="display:none" onchange="uploadBg(this)">
+    <button class="btn" onclick="$('bg-file').click()">🖼 사진 고르기</button>
+    <button class="btn gray" onclick="clearBg()">사진 빼기</button>
+    <div class="small" style="margin-top:6px">* 사진은 이 태블릿 안에만 저장돼요. 다른 태블릿도 같은 사진이 나와요.</div>
   </div>
   <div class="group">
     <label>🧪 테스트</label>
@@ -400,7 +422,8 @@ function highlightMenu(name) {
 const TYPE_LABEL = { table:'테이블', takeout:'포장', cancel:'취소' };
 function renderOrders() {
   const now = Date.now() + timeOffset;
-  if (!currentOrders.length) { $('grid').innerHTML = '<div class="empty">대기 중인 주문이 없습니다</div>'; return; }
+  document.body.classList.toggle('idle', !currentOrders.length && !!serverCfg.bg_ver);
+  if (!currentOrders.length) { $('grid').innerHTML = '<div class="empty"><span>대기 중인 주문이 없어요</span></div>'; return; }
   $('grid').innerHTML = currentOrders.map(o => {
     const ms = now - o.created_ts;
     let firstInfo = true;
@@ -433,7 +456,7 @@ function renderOrders() {
     }).join('');
     return `<div class="card type-${o.type} ${statusClass(ms)} ${allChecked ? 'allchecked' : ''}" data-ts="${o.created_ts}">
       <div class="top">
-        <div class="row1 one"><span class="ttl">● ${o.table ? esc(tableLabel(o.table)) : (TYPE_LABEL[o.type] || '주문')}${o.type === 'cancel' && o.table ? ' 취소' : ''} <span class="ono">#${esc(o.order_no || o.id)}</span></span>${hasCancel ? '<span class="has-cancel">취소 포함</span>' : ''}<span class="clock">${esc(o.time.slice(0, 5))}</span><span class="elapsed">${CLOCK_SVG}<span class="et">${fmtElapsed(ms)}</span></span></div>
+        <div class="row1 one"><span class="ttl"><span class="tname">● ${o.table ? esc(tableLabel(o.table)) : (o.type === 'cancel' ? '테이블 ?' : (TYPE_LABEL[o.type] || '주문'))}</span>${o.type === 'cancel' ? '<span class="ctitle">취소</span>' : ''}<span class="ono">#${esc(o.order_no || o.id)}</span></span>${hasCancel ? '<span class="has-cancel">취소 포함</span>' : ''}<span class="clock">${esc(o.time.slice(0, 5))}</span><span class="elapsed">${CLOCK_SVG}<span class="et">${fmtElapsed(ms)}</span></span></div>
       </div>
       <div class="body"><div class="lines">${lines}</div>
         <button class="done-btn" onclick="done(${o.id})">${o.type === 'cancel' ? '취소 확인' : '전체 조리 완료'}</button></div>
@@ -564,7 +587,7 @@ async function voiceTest() {
 function renderAll() { renderSummary(); renderOrders(); }
 
 /* ── 주문을 못 받는 상황이면 화면 아래 빨간 띠 (소리 없음) ── */
-let failCount = 0;
+let failCount = 0, lastBgVer = null;
 function setAlarm(msg) {
   const a = $('alarm');
   if (!msg) { a.style.display = 'none'; return; }
@@ -585,6 +608,7 @@ async function loadOrders() {
     $('cnt').innerText = '대기: ' + currentOrders.filter(o => o.type !== 'cancel').length + '건';
     const ub = $('undo-btn'); ub.innerText = `↩ 완료 복구 (${p.completed_count})`; ub.disabled = p.completed_count === 0;
     posInfo = p; renderPos();
+    if (p.bg_ver !== lastBgVer) { lastBgVer = p.bg_ver; $('idle-bg').style.backgroundImage = p.bg_ver ? `url('/bg.jpg?v=${p.bg_ver}')` : ''; lastRenderKey = ''; }
     $('printer-error').style.display = p.printer_error ? 'block' : 'none';
     $('printer-error').innerText = '⚠️ ' + (p.printer_error || '');
     $('detected-ip').innerText = p.local_ip;
@@ -690,7 +714,36 @@ async function restoreSelected() {
 function toggleSummary() { showSummary = !showSummary; $('summary-bar').style.display = showSummary ? 'flex' : 'none'; }
 function closeModal(id) { $(id).style.display = 'none'; }
 
+function showBgPreview() {
+  const pv = $('bg-preview');
+  if (serverCfg.bg_ver) { pv.style.backgroundImage = `url('/bg.jpg?v=${serverCfg.bg_ver}')`; pv.innerText = ''; }
+  else { pv.style.backgroundImage = ''; pv.innerText = '사진 없음'; }
+}
+/* 고른 사진을 1600px 이하 JPG로 줄여서 태블릿에 저장 */
+async function uploadBg(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(f); });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    const r = await fetch('/api/bg?dev=' + encodeURIComponent(DEV), { method:'POST', headers:{'Content-Type':'image/jpeg'}, body:blob });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'save');
+    serverCfg.bg_ver = j.bg_ver; showBgPreview(); lastRenderKey = ''; renderAll();
+  } catch(e) { alert('사진을 저장하지 못했어요. 다른 사진으로 해 주세요.'); }
+}
+async function clearBg() {
+  try { await api('/api/bg/clear', {}); } catch(e) {}
+  serverCfg.bg_ver = 0; showBgPreview(); lastRenderKey = ''; renderAll();
+}
+
 function openSettings() {
+  showBgPreview();
   $('dev-id').innerText = DEV;
   $('crash-box').style.display = serverCfg.last_crash ? 'block' : 'none';
   $('crash-text').innerText = serverCfg.last_crash || '';

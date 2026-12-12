@@ -34,7 +34,7 @@ public class Kds {
     private final File dir;
     private final String html;
     private final int webPort;
-    private final File configFile, ordersFile, itemsFile;
+    private final File configFile, ordersFile, itemsFile, bgFile;
     /** 오늘 품목별 수량 {date, orders, menus:{이름: 수량}} — 새벽 5시 기준으로 하루가 바뀜 */
     private Map<String, Object> itemStats;
 
@@ -64,6 +64,7 @@ public class Kds {
         this.configFile = new File(dir, "kds_config.json");
         this.ordersFile = new File(dir, "kds_orders.json");
         this.itemsFile = new File(dir, "kds_item_stats.json");
+        this.bgFile = new File(dir, "kds_bg.jpg");   // 대기화면 사진 (태블릿 안에만 저장)
         this.web = new WebServer(this, webPort);
         load();
     }
@@ -370,6 +371,9 @@ public class Kds {
                 boolean same = (!no.isEmpty() && no.equals(str(o.get("order_no"))))
                         || (no.isEmpty() && !table.isEmpty() && table.equals(str(o.get("table"))));
                 if (!same) continue;
+                if (str(neo.get("table")).isEmpty() && !str(o.get("table")).isEmpty()) {
+                    neo.put("table", o.get("table"));   // 취소 전표에 테이블이 없으면 원래 주문 것으로
+                }
                 for (Object rr : (List<Object>) o.get("lines")) {
                     if (remain <= 0) break;
                     Map<String, Object> t = (Map<String, Object>) ((Map<String, Object>) rr).get("item");
@@ -494,6 +498,7 @@ public class Kds {
                 m.put("bind_ip", config.get("bind_ip"));
                 m.put("printer_port", config.get("printer_port"));
                 m.put("menu_prices", config.get("menu_prices"));
+                m.put("bg_ver", bgFile.exists() ? bgFile.lastModified() : 0L);
                 m.put("voice_mode", voiceMode());
                 m.put("voice_rate", Math.round(voiceRate() * 10) / 10.0);
                 Speaker sp = speaker;
@@ -502,6 +507,21 @@ public class Kds {
                 if (!lastError.isEmpty()) crash = lastError + (crash.isEmpty() ? "" : "\n\n" + crash);
                 m.put("last_crash", crash);
                 return json(m);
+            }
+        }
+        if (path.equals("/bg.jpg")) {
+            if (!bgFile.exists()) return notFound();
+            try (InputStream in = new FileInputStream(bgFile)) {
+                byte[] b = new byte[(int) bgFile.length()];
+                int off = 0;
+                while (off < b.length) {
+                    int r = in.read(b, off, b.length - off);
+                    if (r < 0) break;
+                    off += r;
+                }
+                return new Resp(200, "image/jpeg", b);
+            } catch (IOException e) {
+                return notFound();
             }
         }
         if (path.equals("/api/items")) {
@@ -580,6 +600,9 @@ public class Kds {
                     restartPrinter = oldPort != port() || !oldBind.equals(bindIp());
                     break;
                 }
+                case "/api/bg/clear":
+                    bgFile.delete();
+                    break;
                 case "/api/items/reset":
                     itemStats = null;
                     writeJson(itemsFile, items());
@@ -618,6 +641,30 @@ public class Kds {
         Map<String, Object> ok = new LinkedHashMap<>();
         ok.put("ok", true);
         return json(ok);
+    }
+
+    /** 대기화면 사진 저장 (JPG만) */
+    public Resp postBinary(String path, byte[] body) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        if (!path.equals("/api/bg")) return notFound();
+        if (body == null || body.length < 4 || (body[0] & 0xFF) != 0xFF || (body[1] & 0xFF) != 0xD8) {
+            r.put("ok", false);
+            r.put("error", "jpg only");
+            return json(r);
+        }
+        File tmp = new File(dir, "kds_bg.jpg.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(body);
+        } catch (IOException e) {
+            r.put("ok", false);
+            r.put("error", "save");
+            return json(r);
+        }
+        bgFile.delete();
+        tmp.renameTo(bgFile);
+        r.put("ok", true);
+        r.put("bg_ver", bgFile.lastModified());
+        return json(r);
     }
 
     private void sortOrders() {

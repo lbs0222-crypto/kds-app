@@ -30,6 +30,8 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private String URL = "http://127.0.0.1:" + KdsService.WEB_PORT + "/?app=1";
     private WebView web;
+    private android.webkit.ValueCallback<Uri[]> fileCallback;   // 대기화면 사진 고르기
+    private static final int PICK_PHOTO = 42;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -62,7 +64,23 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);   // 터치 없이도 알림음
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setTextZoom(100);
-        web.setWebChromeClient(new WebChromeClient());  // 알림창(alert/confirm) 표시
+        web.setWebChromeClient(new WebChromeClient() {   // 알림창(alert/confirm) 표시 + 사진 고르기
+            @Override
+            public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                try {
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("image/*");
+                    startActivityForResult(Intent.createChooser(i, "대기화면 사진 고르기"), PICK_PHOTO);
+                    return true;
+                } catch (Exception e) {
+                    fileCallback = null;
+                    return false;
+                }
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
@@ -88,6 +106,17 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_PHOTO && fileCallback != null) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) result = new Uri[]{data.getData()};
+            fileCallback.onReceiveValue(result);
+            fileCallback = null;
+        }
     }
 
     @Override

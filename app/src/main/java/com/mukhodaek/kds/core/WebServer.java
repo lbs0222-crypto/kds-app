@@ -91,7 +91,8 @@ class WebServer {
                 }
             }
             String body = "";
-            if (len > 0 && len < 1_000_000) {
+            byte[] raw = new byte[0];
+            if (len > 0 && len < 10_000_000) {   // 사진 업로드 때문에 10MB까지
                 byte[] bb = new byte[len];
                 int off = 0;
                 while (off < len) {
@@ -99,10 +100,12 @@ class WebServer {
                     if (r < 0) break;
                     off += r;
                 }
-                body = new String(bb, 0, off, StandardCharsets.UTF_8);
+                raw = off == len ? bb : java.util.Arrays.copyOf(bb, off);
+                body = new String(raw, StandardCharsets.UTF_8);
             }
             Kds.Resp resp;
             if (method.equals("GET") || method.equals("HEAD")) resp = kds.get(path, query);
+            else if (method.equals("POST") && path.equals("/api/bg")) resp = kds.postBinary(path, raw);
             else if (method.equals("POST")) resp = kds.post(path, query, body);
             else resp = Kds.notFound();
             OutputStream out = c.getOutputStream();

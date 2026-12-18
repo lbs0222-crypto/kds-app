@@ -1,0 +1,53 @@
+{
+  "title": "고양이가 컵을 떨어뜨리는 진짜 이유 😹",
+  "description": "집사 vs 모찌의 하루. 오늘도 컵은 떨어집니다. 우리 집 냥이도 이러나요?",
+  "hashtags": ["쇼츠", "고양이", "냥스타그램", "집사일상", "애니메이션"],
+  "pinned_comment": "우리 냥이가 떨어뜨린 최고의 물건은? 댓글로 자랑해 주세요 🐱",
+  "hook_text": "컵 떨어뜨린 이유",
+
+  "voice": "ko-KR-SunHiNeural",
+  "rate": "+15%",
+  "font": "Malgun Gothic",
+  "font_size": 92,
+  "sub_max_chars": 12,
+  "image_style": "3D pixar style, cute fluffy orange tabby cat named Mochi with big round eyes and a tiny white bell collar, cozy apartment, vibrant colors, soft lighting, vertical composition",
+  "seed": 11,
+  "bgm": "",
+  "bgm_volume": 0.12,
+
+  "scenes": [
+    {
+      "narration": "고양이가 컵을 떨어뜨리는 진짜 이유, 알려드릴게요.",
+      "image_prompt": "orange tabby cat staring intensely at a glass cup on the edge of a desk, dramatic close-up"
+    },
+    {
+      "narration": "모찌는 컵을 보고 눈을 가늘게 떴어요.",
+      "image_prompt": "orange tabby cat narrowing eyes, sneaky smirk, cup on desk, detective mood"
+    },
+    {
+      "narration": "그리고 발끝으로, 톡.",
+      "image_prompt": "cat paw gently pushing a glass cup toward the desk edge, macro shot, cute"
+    },
+    {
+      "narration": "집사가 소리쳤어요. 안 돼!",
+      "image_prompt": "panicked human owner in pajamas diving with arms stretched, cat calmly watching",
+      "voice": "ko-KR-InJoonNeural"
+    },
+    {
+      "narration": "쨍그랑! 모찌는 눈도 깜빡 안 했어요.",
+      "image_prompt": "cup shattering on floor in slow motion, cat completely unbothered staring at camera"
+    },
+    {
+      "narration": "이유요? 중력이 진짜인지 확인한 거래요.",
+      "image_prompt": "cat wearing tiny scientist glasses and lab coat holding a clipboard, floating physics equations, funny"
+    },
+    {
+      "narration": "그런데 모찌의 시선이, 다음 컵으로 향합니다.",
+      "image_prompt": "orange tabby cat slowly turning head toward another cup on the shelf, ominous music vibe, funny"
+    },
+    {
+      "narration": "여러분 집 냥이는 뭘 떨어뜨리나요? 댓글로 알려주세요!",
+      "image_prompt": "cute orange tabby cat waving paw at camera, a pile of fallen objects behind it, warm light"
+    }
+  ]
+}

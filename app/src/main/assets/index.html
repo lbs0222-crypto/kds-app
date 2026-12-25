@@ -165,7 +165,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202s</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202t</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -682,18 +682,18 @@ async function openCompleted() {
   doneSel = new Set();
   let list = [];
   try { list = await api('/api/completed'); } catch(e) {}
-  list.sort((a, b) => (b.done_ts || b.created_ts) - (a.done_ts || a.created_ts));   // 최근 완료가 위로
+  list.sort((a, b) => (b.created_ts || 0) - (a.created_ts || 0));   // 주문 시간 순 (최근 주문이 위로)
   if (!list.length) {
     $('done-list').innerHTML = '<div class="empty">완료한 주문이 없습니다</div>';
   } else {
     const slots = [];                                  // 완료 시각 기준 시간대별 묶음
     list.forEach(o => {
-      const h = (o.done_time || o.time || '').slice(0, 2);
+      const h = (o.time || '').slice(0, 2);                    // 주문 시각 기준 시간대
       if (!slots.length || slots[slots.length - 1].h !== h) slots.push({ h, items: [] });
       slots[slots.length - 1].items.push(o);
     });
     $('done-list').innerHTML = slots.map(sl =>
-      `<div class="slot-head">🕐 ${sl.h}시대 완료 (${sl.items.length}건)</div><div class="done-grid">${sl.items.map(doneCardHtml).join('')}</div>`
+      `<div class="slot-head">🕐 ${sl.h}시대 주문 (${sl.items.length}건)</div><div class="done-grid">${sl.items.map(doneCardHtml).join('')}</div>`
     ).join('');
   }
   updateRestoreBtn();

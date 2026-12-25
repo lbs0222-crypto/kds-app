@@ -165,7 +165,7 @@
 </style></head>
 <body>
 <header>
-  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202t</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
+  <div class="title">🍳 주방 주문서 (KDS) <span style="font-size:13px;color:#7fa3ad;font-weight:600">v1202u</span> <span id="conn" class="conn" title="서버 연결 상태"></span></div>
   <div class="hbtns">
     <button class="hbtn zoom" onclick="zoomStep(-1)">가－</button>
     <span id="zoom-label" class="zoom-label">100%</span>
@@ -423,7 +423,7 @@ const TYPE_LABEL = { table:'테이블', takeout:'포장', cancel:'취소' };
 function renderOrders() {
   const now = Date.now() + timeOffset;
   document.body.classList.toggle('idle', !currentOrders.length && !!serverCfg.bg_ver);
-  if (!currentOrders.length) { $('grid').innerHTML = '<div class="empty"><span>대기 중인 주문이 없어요</span></div>'; return; }
+  if (!currentOrders.length) { $('grid').innerHTML = ''; return; }   // 주문 없을 땐 문구 없이 (대기화면 사진만)
   $('grid').innerHTML = currentOrders.map(o => {
     const ms = now - o.created_ts;
     let firstInfo = true;
